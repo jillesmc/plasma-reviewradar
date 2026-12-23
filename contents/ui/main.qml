@@ -2,38 +2,208 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
-import org.kde.plasma.components as PlasmaComponents3
-import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
-// Theme rules (checked by `pw check`):
-//  - colors only from Kirigami.Theme.*; spacing/sizes from Kirigami.Units.*;
-//  - fonts from Kirigami.Theme.defaultFont / smallFont or Kirigami.Heading;
-//  - icons by freedesktop name via Kirigami.Icon; numbers/dates via Qt.locale().
+import "labels.js" as Labels
+import "command.js" as Command
+
+// Review Radar root: the Ticker and the Backend source live here; the views
+// (CompactIndicator, FullView, ItemRow, SectionHeader, Footer) only render the
+// snapshot printed by contents/code/radar.py (schema in the spec's _dx.md).
+//
+// Theme rules (checked by `pw check`): colors only from Kirigami.Theme, sizes
+// from Kirigami.Units, fonts inherited, icons by freedesktop name, every word
+// through labels.js (i18n), times through Qt.locale().
 PlasmoidItem {
     id: root
 
-    // Last successful backend payload and last error (empty when healthy).
-    property var payload: null
-    property string errorText: ""
+    // ------------------------------------------------------------- state
 
-    readonly property bool inPanel: Plasmoid.formFactor === PlasmaCore.Types.Horizontal
-                                    || Plasmoid.formFactor === PlasmaCore.Types.Vertical
-    readonly property string loadText: payload
-        ? Number(payload.load[0]).toLocaleString(Qt.locale(), "f", 2)
-        : "–"
+    // Last applied snapshot (memory only) and its seq (Safety invariant 4).
+    property var snapshot: null
+    property int lastSeq: -1
+    // QML-side failure (non-zero exit, unparsable stdout, watchdog): backend_crashed.
+    property var backendError: null
+    // Single flight (Safety invariant 3): at most one `poll` process per instance.
+    property bool polling: false
+    property string pollSource: ""
+    // Ticks every 30 s so relative times and freshness stay current.
+    property double nowMs: Date.now()
 
-    // The package is copied by kpackagetool6, so resolve the script next to this file.
-    readonly property string backendCommand: "python3 '"
-        + decodeURIComponent(Qt.resolvedUrl("../code/backend.py").toString().replace(/^file:\/\//, ""))
-        + "'"
+    // Visible items in snapshot order, synced by id so the list keeps its
+    // scroll position and animates inserts/removals.
+    property ListModel items: ListModel {}
+
+    signal pulseRequested()
+
+    readonly property bool loaded: snapshot !== null
+    // Real data (fresh or cached), as opposed to an error with nothing behind it:
+    // without it the UI never shows zero counts (truthful UI).
+    readonly property bool hasData: snapshot !== null
+        && (snapshot.ok === true || items.count > 0 || !!(snapshot.error && snapshot.error.cachedAt))
+    readonly property var counts: snapshot && snapshot.counts ? snapshot.counts
+        : ({ needs_me: 0, changed: 0, anyChanged: 0, waiting: 0, snoozed: 0, muted: 0, out_of_scope: 0 })
+    readonly property var error: backendError || (snapshot ? snapshot.error : null)
+    readonly property string configHost: String(Plasmoid.configuration.ghHost || "").trim() || "github.com"
+    readonly property string account: snapshot && snapshot.account ? snapshot.account : ""
+    readonly property string errorLine: Labels.errorText(error, configHost)
+    readonly property var collapsedSections: Command.plain(Plasmoid.configuration.collapsedSections) || []
+
+    readonly property string scriptPath: decodeURIComponent(
+        Qt.resolvedUrl("../code/radar.py").toString().replace(/^file:\/\//, ""))
+    readonly property string instanceId: String(Plasmoid.id)
+
+    Component.onCompleted: Labels.install((...a) => i18n(...a), (...a) => i18nc(...a), (...a) => i18np(...a))
+
+    // A new host is a new account: drop the old view and poll at once.
+    onConfigHostChanged: {
+        snapshot = null;
+        lastSeq = -1;
+        backendError = null;
+        items.clear();
+        refresh(false);
+    }
+
+    onExpandedChanged: () => {
+        if (root.expanded)
+            nowMs = Date.now();
+    }
+
+    // ------------------------------------------------------------- tooltip
 
     toolTipMainText: Plasmoid.title
-    toolTipSubText: errorText !== "" ? errorText : i18n("Load average: %1", loadText)
+    toolTipSubText: {
+        if (!hasData)
+            return errorLine !== "" ? errorLine : i18n("Checking GitHub…");
+        const lines = [Labels.tooltipCounts(counts)];
+        const updated = Labels.updatedText(snapshot.fetchedAt, nowMs);
+        if (updated !== "")
+            lines.push(updated);
+        if (errorLine !== "")
+            lines.push(errorLine);
+        lines.push(i18n("Middle-click to refresh"));
+        return lines.join("\n");
+    }
 
-    function refresh() {
-        executable.connectSource(backendCommand);
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("Refresh")
+            icon.name: "view-refresh"
+            enabled: !root.polling
+            onTriggered: root.refresh(true)
+        },
+        PlasmaCore.Action {
+            text: i18n("Mark all as seen")
+            icon.name: "checkmark"
+            enabled: root.counts.anyChanged > 0
+            onTriggered: root.markAllSeen()
+        }
+    ]
+
+    // ------------------------------------------------------------- backend
+
+    function settings() {
+        return Command.settingsObject(Plasmoid.configuration);
+    }
+
+    // Ticker entry point. Skips while a poll runs, and skips until the
+    // snapshot's nextPollAt unless the user forced it.
+    function refresh(force) {
+        if (polling)
+            return;
+        if (!Command.isDue(snapshot ? snapshot.nextPollAt : null, Date.now(), force))
+            return;
+        const cmd = Command.pollCommand(scriptPath, configHost, instanceId, settings(), force);
+        polling = true;
+        pollSource = cmd;
+        watchdog.restart();
+        executable.connectSource(cmd);
+    }
+
+    function act(verb, ids) {
+        executable.connectSource(Command.actCommand(scriptPath, configHost, instanceId, settings(), verb, ids));
+    }
+
+    function openItem(item) {
+        Qt.openUrlExternally(item.url);
+        act("seen", [item.id]);
+    }
+
+    function markSeen(id) {
+        act("seen", [id]);
+    }
+
+    function markAllSeen() {
+        if (counts.anyChanged > 0)
+            act("seen-all", []);
+    }
+
+    function toggleSection(section) {
+        const list = collapsedSections.slice();
+        const at = list.indexOf(section);
+        if (at >= 0)
+            list.splice(at, 1);
+        else
+            list.push(section);
+        Plasmoid.configuration.collapsedSections = list;
+    }
+
+    function handleResult(result, fromPoll) {
+        if (result.error) {
+            backendError = result.error;
+            return;
+        }
+        const snap = result.snapshot;
+        if (snap.host && snap.host !== configHost)
+            return; // answer for a host the user just changed away from
+        if (!Command.shouldApply(lastSeq, snap.seq))
+            return;
+        const prev = snapshot;
+        lastSeq = snap.seq;
+        backendError = null;
+        nowMs = Date.now();
+        snapshot = snap;
+        syncItems(snap.items || []);
+        const before = prev && prev.counts ? prev.counts.needs_me || 0 : 0;
+        const after = snap.counts ? snap.counts.needs_me || 0 : 0;
+        const baseline = snap.events && snap.events.baseline;
+        if (fromPoll && prev !== null && !baseline && after > before)
+            pulseRequested();
+    }
+
+    // Make `items` equal to the snapshot list, in order, touching only what changed.
+    function syncItems(list) {
+        const wanted = {};
+        for (const it of list)
+            wanted[it.id] = true;
+        for (let i = items.count - 1; i >= 0; --i) {
+            if (!wanted[items.get(i).itemId])
+                items.remove(i);
+        }
+        for (let i = 0; i < list.length; ++i) {
+            const it = list[i];
+            const json = JSON.stringify(it);
+            if (i < items.count && items.get(i).itemId === it.id) {
+                const row = items.get(i);
+                if (row.json !== json)
+                    items.set(i, { section: it.section, json: json });
+                continue;
+            }
+            let found = -1;
+            for (let j = i + 1; j < items.count; ++j) {
+                if (items.get(j).itemId === it.id) {
+                    found = j;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                items.move(found, i, 1);
+                items.set(i, { section: it.section, json: json });
+            } else {
+                items.insert(i, { itemId: it.id, section: it.section, json: json });
+            }
+        }
     }
 
     P5Support.DataSource {
@@ -41,124 +211,88 @@ PlasmoidItem {
         engine: "executable"
         connectedSources: []
         onNewData: (sourceName, data) => {
-            disconnectSource(sourceName);
-            if (data["exit code"] !== 0) {
-                root.errorText = (data["stderr"] || i18n("Backend exited with code %1", data["exit code"])).trim();
+            disconnectSource(sourceName); // one-shot
+            const fromPoll = sourceName === root.pollSource;
+            if (fromPoll) {
+                root.polling = false;
+                root.pollSource = "";
+                watchdog.stop();
+            }
+            root.handleResult(Command.parseResult(data), fromPoll);
+        }
+    }
+
+    // 45 s, above the backend's 25 s deadline: fires only if the poll never answers.
+    Timer {
+        id: watchdog
+        interval: 45000
+        repeat: false
+        onTriggered: {
+            if (!root.polling)
                 return;
-            }
-            try {
-                root.payload = JSON.parse(data["stdout"]);
-                root.errorText = "";
-            } catch (e) {
-                root.errorText = i18n("Invalid backend output: %1", String(e));
-            }
+            executable.disconnectSource(root.pollSource);
+            root.polling = false;
+            root.pollSource = "";
+            root.backendError = { code: "backend_crashed", detail: "poll did not answer within 45 s" };
         }
     }
 
     Timer {
-        interval: Math.max(1, Plasmoid.configuration.interval) * 1000
+        id: ticker
+        interval: Math.max(60, Plasmoid.configuration.notificationsInterval) * 1000
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.refresh()
+        onTriggered: root.refresh(false)
     }
 
-    compactRepresentation: MouseArea {
+    Timer {
+        interval: 30000
+        running: true
+        repeat: true
+        onTriggered: root.nowMs = Date.now()
+    }
+
+    // ------------------------------------------------------------- views
+
+    compactRepresentation: CompactIndicator {
         id: compact
+        loaded: root.loaded
+        hasData: root.hasData
+        counts: root.counts
+        hasError: root.error !== null && root.error !== undefined
+        expanded: root.expanded
+        onToggleRequested: wasExpanded => root.expanded = !wasExpanded
+        onRefreshRequested: root.refresh(true)
 
-        readonly property bool showText: Plasmoid.configuration.showText
-                                         && Plasmoid.formFactor !== PlasmaCore.Types.Vertical
-
-        Layout.minimumWidth: Plasmoid.formFactor === PlasmaCore.Types.Vertical ? -1 : compactRow.implicitWidth
-        Layout.preferredWidth: Layout.minimumWidth
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
-        onClicked: root.expanded = !root.expanded
-
-        RowLayout {
-            id: compactRow
-            anchors.fill: parent
-            spacing: Kirigami.Units.smallSpacing
-
-            Kirigami.Icon {
-                Layout.fillHeight: true
-                Layout.preferredWidth: height
-                source: root.errorText !== "" ? "dialog-warning" : Plasmoid.icon
-                active: compact.containsMouse
-            }
-
-            PlasmaComponents3.Label {
-                visible: compact.showText
-                text: root.loadText
-                Layout.fillHeight: true
-                verticalAlignment: Text.AlignVCenter
+        Connections {
+            target: root
+            function onPulseRequested() {
+                compact.pulse();
             }
         }
     }
 
-    fullRepresentation: PlasmaExtras.Representation {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 16
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 10
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 10
-        Layout.minimumHeight: Kirigami.Units.gridUnit * 6
-
-        header: PlasmaExtras.PlasmoidHeading {
-            RowLayout {
-                anchors.fill: parent
-                Kirigami.Heading {
-                    Layout.fillWidth: true
-                    level: 2
-                    text: Plasmoid.title
-                    elide: Text.ElideRight
-                }
-                PlasmaComponents3.ToolButton {
-                    icon.name: "view-refresh"
-                    display: PlasmaComponents3.AbstractButton.IconOnly
-                    text: i18n("Refresh")
-                    onClicked: root.refresh()
-                    PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
-                }
-            }
-        }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Kirigami.Units.largeSpacing
-            spacing: Kirigami.Units.smallSpacing
-
-            PlasmaExtras.PlaceholderMessage {
-                visible: root.errorText !== ""
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                iconName: "dialog-warning"
-                text: i18n("Could not read data")
-                explanation: root.errorText
-            }
-
-            Kirigami.FormLayout {
-                visible: root.errorText === "" && root.payload !== null
-                Layout.fillWidth: true
-
-                PlasmaComponents3.Label {
-                    Kirigami.FormData.label: i18n("Load (1 / 5 / 15 min):")
-                    text: root.payload
-                        ? root.payload.load.map(v => Number(v).toLocaleString(Qt.locale(), "f", 2)).join(" / ")
-                        : ""
-                }
-                PlasmaComponents3.Label {
-                    Kirigami.FormData.label: i18n("CPUs:")
-                    text: root.payload ? Number(root.payload.cpus).toLocaleString(Qt.locale(), "f", 0) : ""
-                }
-                PlasmaComponents3.Label {
-                    Kirigami.FormData.label: i18n("Uptime:")
-                    text: root.payload
-                        ? i18np("%1 hour", "%1 hours", Math.floor(root.payload.uptimeSeconds / 3600))
-                        : ""
-                }
-            }
-
-            Item { Layout.fillHeight: true }
-        }
+    fullRepresentation: FullView {
+        model: root.items
+        snapshot: root.snapshot
+        loaded: root.loaded
+        hasData: root.hasData
+        counts: root.counts
+        error: root.error
+        errorLine: root.errorLine
+        polling: root.polling
+        host: root.configHost
+        account: root.account
+        nowMs: root.nowMs
+        expanded: root.expanded
+        collapsedSections: root.collapsedSections
+        onOpenItem: item => root.openItem(item)
+        onMarkSeen: id => root.markSeen(id)
+        onMarkAllSeen: root.markAllSeen()
+        onRefreshRequested: root.refresh(true)
+        onToggleSection: section => root.toggleSection(section)
+        onConfigureRequested: Plasmoid.internalAction("configure").trigger()
+        onCloseRequested: root.expanded = false
     }
 }

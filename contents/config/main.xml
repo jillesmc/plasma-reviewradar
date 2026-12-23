@@ -4,15 +4,110 @@
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
     <kcfgfile name=""/>
     <group name="General">
-        <entry name="interval" type="Int">
-            <label>Refresh interval in seconds</label>
-            <default>5</default>
-            <min>1</min>
+        <!-- Account and polling -->
+        <entry name="ghHost" type="String">
+            <label>GitHub host passed to gh --hostname (one per widget instance)</label>
+            <default>github.com</default>
+        </entry>
+        <entry name="notificationsInterval" type="Int">
+            <label>Fast change check interval in seconds</label>
+            <default>60</default>
+            <min>60</min>
+            <max>600</max>
+        </entry>
+        <entry name="fullInterval" type="Int">
+            <label>Full GraphQL refresh interval in seconds</label>
+            <default>180</default>
+            <min>120</min>
             <max>3600</max>
         </entry>
-        <entry name="showText" type="Bool">
-            <label>Show the value next to the icon in horizontal panels</label>
+
+        <!-- Scope (what is tracked at all) -->
+        <entry name="includeTeamRequests" type="Bool">
+            <label>Track PRs requesting a review from a team I belong to</label>
+            <default>false</default>
+        </entry>
+        <entry name="includeDrafts" type="Bool">
+            <label>Track draft PRs</label>
+            <default>false</default>
+        </entry>
+        <entry name="includeAssigned" type="Bool">
+            <label>Track issues and PRs assigned to me</label>
             <default>true</default>
+        </entry>
+        <entry name="excludedRepos" type="StringList">
+            <label>Excluded owners or owner/repo values</label>
+            <default></default>
+        </entry>
+        <entry name="botsAsHumans" type="StringList">
+            <label>Bot logins treated as humans</label>
+            <default></default>
+        </entry>
+
+        <!-- Notifications and sound -->
+        <entry name="notifyNeedsMe" type="Bool">
+            <label>KDE popup when an item enters Needs me</label>
+            <default>true</default>
+        </entry>
+        <entry name="notifyChanged" type="Bool">
+            <label>KDE popup when an item becomes Changed</label>
+            <default>false</default>
+        </entry>
+        <entry name="notifyWaiting" type="Bool">
+            <label>KDE popup when an item enters Waiting on others</label>
+            <default>false</default>
+        </entry>
+        <entry name="soundNeedsMe" type="Bool">
+            <label>Play a sound when an item enters Needs me</label>
+            <default>true</default>
+        </entry>
+        <entry name="soundChanged" type="Bool">
+            <label>Play a sound when an item becomes Changed</label>
+            <default>true</default>
+        </entry>
+        <entry name="soundWaiting" type="Bool">
+            <label>Play a sound when an item enters Waiting on others</label>
+            <default>false</default>
+        </entry>
+        <entry name="soundNeedsMeSource" type="String">
+            <label>Needs me sound: event:&lt;id&gt; or file:&lt;absolute path&gt;</label>
+            <default>event:message-attention</default>
+        </entry>
+        <entry name="soundChangedSource" type="String">
+            <label>Changed sound: event:&lt;id&gt; or file:&lt;absolute path&gt;</label>
+            <default>event:message-new-instant</default>
+        </entry>
+        <entry name="soundWaitingSource" type="String">
+            <label>Waiting sound: event:&lt;id&gt; or file:&lt;absolute path&gt;</label>
+            <default>event:message-sent-instant</default>
+        </entry>
+
+        <!-- View filters (popup list only) -->
+        <entry name="filterTypes" type="StringList">
+            <label>Visible item types (pr, issue); empty shows all</label>
+            <default></default>
+        </entry>
+        <entry name="filterRelations" type="StringList">
+            <label>Visible relations; empty shows all</label>
+            <default></default>
+        </entry>
+        <entry name="filterSections" type="StringList">
+            <label>Visible sections; empty shows all</label>
+            <default></default>
+        </entry>
+        <entry name="filterReasons" type="StringList">
+            <label>Visible reason codes; empty shows all</label>
+            <default></default>
+        </entry>
+        <entry name="filterRepos" type="StringList">
+            <label>Visible owners or owner/repo values; empty shows all</label>
+            <default></default>
+        </entry>
+
+        <!-- Popup state -->
+        <entry name="collapsedSections" type="StringList">
+            <label>Collapsed popup sections (needs_me, changed, waiting)</label>
+            <default></default>
         </entry>
     </group>
 </kcfg>

@@ -1,0 +1,301 @@
+.pragma library
+// Single source of truth for every word the user sees. The backend sends only
+// codes and parameters; this file turns them into English source strings
+// through i18n()/i18nc()/i18np(), and formats times with Qt.locale().
+//
+// A `.pragma library` script has no QML context, so the KLocalizedContext
+// translation functions are handed in once by main.qml through install().
+// Without install() (unit tests) a plain %1-substitution fallback is used.
+
+var _tr = null;
+var _trc = null;
+var _trp = null;
+
+// Locale.ShortFormat; the Locale enum is not reachable from a library script.
+var SHORT_FORMAT = 1;
+
+function install(tr, trc, trp) {
+    _tr = tr;
+    _trc = trc;
+    _trp = trp;
+}
+
+function _subst(text, args) {
+    return String(text).replace(/%(\d+)/g, function (m, n) {
+        var v = args[Number(n) - 1];
+        return v === undefined ? m : String(v);
+    });
+}
+
+function i18n(text) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return _tr ? _tr.apply(null, [text].concat(args)) : _subst(text, args);
+}
+
+function i18nc(context, text) {
+    var args = Array.prototype.slice.call(arguments, 2);
+    return _trc ? _trc.apply(null, [context, text].concat(args)) : _subst(text, args);
+}
+
+function i18np(singular, plural, n) {
+    var args = Array.prototype.slice.call(arguments, 2);
+    if (_trp)
+        return _trp.apply(null, [singular, plural].concat(args));
+    return _subst(Number(n) === 1 ? singular : plural, args);
+}
+
+// ---------------------------------------------------------------- reasons
+
+var NEEDS_ME_REASONS = ["review_requested", "team_review", "changes_requested", "ci_failing", "conflict",
+                        "ready_to_merge", "new_comment", "assigned"];
+
+function reasonText(reason) {
+    if (!reason || !reason.code)
+        return "";
+    switch (reason.code) {
+    case "review_requested": return i18n("Review requested");
+    case "team_review": return reason.team ? i18n("Team review: @%1", reason.team) : i18n("Team review");
+    case "changes_requested": return i18n("Changes requested");
+    case "ci_failing": return i18n("CI failing");
+    case "conflict": return i18n("Conflict");
+    case "ready_to_merge": return i18n("Ready to merge");
+    case "new_comment": return reason.login ? i18n("New comment by @%1", reason.login) : i18n("New comment");
+    case "assigned": return i18n("Assigned");
+    case "awaiting_review": return i18n("Awaiting review");
+    case "checks_running": return i18n("Checks running");
+    case "checking_mergeable": return i18n("Checking mergeability");
+    case "awaiting_author": return i18n("Awaiting author");
+    case "open": return i18n("Open");
+    }
+    return String(reason.code);
+}
+
+// Chip tone (mapped to a Kirigami.Theme color by the view): "negative",
+// "positive" or "disabled".
+function reasonTone(code) {
+    if (code === "ready_to_merge")
+        return "positive";
+    return NEEDS_ME_REASONS.indexOf(code) >= 0 ? "negative" : "disabled";
+}
+
+function terminalText(terminal) {
+    if (terminal === "MERGED")
+        return i18n("Merged");
+    if (terminal === "CLOSED")
+        return i18n("Closed");
+    return terminal ? String(terminal) : "";
+}
+
+// ---------------------------------------------------------------- changes
+
+function checksStateText(state) {
+    switch (state) {
+    case "running": return i18nc("CI state", "running");
+    case "failing": return i18nc("CI state", "failing");
+    case "passing": return i18nc("CI state", "passing");
+    case "none": return i18nc("CI state", "none");
+    }
+    return state ? String(state) : "?";
+}
+
+function changeText(change) {
+    if (!change || !change.code)
+        return "";
+    switch (change.code) {
+    case "new": return i18n("New");
+    case "merged": return i18n("Merged");
+    case "closed": return i18n("Closed");
+    case "reopened": return i18n("Reopened");
+    case "checks": return i18n("CI: %1 → %2", checksStateText(change.from), checksStateText(change.to));
+    case "approved": return i18n("Approved");
+    case "changes_requested": return i18n("Changes requested");
+    case "conflict": return i18n("Conflict");
+    case "conflict_resolved": return i18n("Conflict resolved");
+    case "ready": return i18n("Marked ready");
+    case "draft": return i18n("Converted to draft");
+    case "comment": return change.login ? i18n("New comment by @%1", change.login) : i18n("New comment");
+    case "review": return change.login ? i18n("New review by @%1", change.login) : i18n("New review");
+    case "rerequested": return i18n("Review re-requested");
+    case "snooze_ended": return i18n("Snooze ended");
+    case "updated": return i18n("Updated");
+    }
+    return String(change.code);
+}
+
+function changeLine(change) {
+    var text = changeText(change);
+    return text ? i18n("Changed: %1", text) : "";
+}
+
+// ---------------------------------------------------------------- sections
+
+function sectionText(section) {
+    switch (section) {
+    case "needs_me": return i18n("Needs me");
+    case "changed": return i18n("Changed");
+    case "waiting": return i18n("Waiting on others");
+    }
+    return section ? String(section) : "";
+}
+
+function relationText(relation) {
+    switch (relation) {
+    case "authored": return i18n("authored");
+    case "review_requested": return i18n("review requested");
+    case "team_requested": return i18n("team review requested");
+    case "reviewed": return i18n("reviewed");
+    case "assigned": return i18n("assigned");
+    }
+    return relation ? String(relation) : "";
+}
+
+function truncatedText(entry) {
+    return i18n("Showing %1 of %2 items (%3)", entry.shown, entry.total, relationText(entry.relation));
+}
+
+// ---------------------------------------------------------------- summaries
+
+function summaryTitle(summary) {
+    if (!summary)
+        return "";
+    if (summary.kind === "catch_up")
+        return i18n("While you were away");
+    var counts = summary.counts || {};
+    var n = (counts.needs_me || 0) + (counts.changed || 0) + (counts.waiting || 0);
+    if ((counts.needs_me || 0) === n)
+        return i18np("%1 item needs you", "%1 items need you", n);
+    return i18np("%1 item updated", "%1 items updated", n);
+}
+
+function countsText(counts) {
+    var parts = [];
+    if (counts.needs_me)
+        parts.push(i18np("%1 needs you", "%1 need you", counts.needs_me));
+    if (counts.changed)
+        parts.push(i18np("%1 changed", "%1 changed", counts.changed));
+    if (counts.waiting)
+        parts.push(i18np("%1 waiting", "%1 waiting", counts.waiting));
+    return parts.join(i18nc("list separator", ", "));
+}
+
+function summaryBody(summary) {
+    return summary ? countsText(summary.counts || {}) : "";
+}
+
+// Panel tooltip line: always the three numbers, so the badge, the dot and the
+// ring are explained in words (never color alone).
+function tooltipCounts(counts) {
+    counts = counts || {};
+    return [i18np("%1 needs you", "%1 need you", counts.needs_me || 0),
+            i18np("%1 changed", "%1 changed", counts.anyChanged || 0),
+            i18np("%1 waiting", "%1 waiting", counts.waiting || 0)].join(" · ");
+}
+
+function badgeText(count) {
+    count = Number(count) || 0;
+    if (count <= 0)
+        return "";
+    return count > 99 ? i18nc("badge count cap", "99+") : Number(count).toLocaleString(Qt.locale(), "f", 0);
+}
+
+// ---------------------------------------------------------------- times
+
+function _date(iso) {
+    if (!iso)
+        return null;
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function formatTime(iso) {
+    var d = _date(iso);
+    return d ? d.toLocaleTimeString(Qt.locale(), SHORT_FORMAT) : "";
+}
+
+function formatDateTime(iso) {
+    var d = _date(iso);
+    return d ? d.toLocaleString(Qt.locale(), SHORT_FORMAT) : "";
+}
+
+function _sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+// Compact age for rows: "now", "3m", "2h", "Yesterday", or a short date.
+function relativeTime(iso, nowMs) {
+    var d = _date(iso);
+    if (!d)
+        return "";
+    var now = new Date(nowMs);
+    var minutes = Math.floor((now.getTime() - d.getTime()) / 60000);
+    if (minutes < 1)
+        return i18nc("age of an item", "now");
+    if (minutes < 60)
+        return i18nc("age in minutes, compact", "%1m", minutes);
+    if (minutes < 24 * 60 && _sameDay(d, now))
+        return i18nc("age in hours, compact", "%1h", Math.floor(minutes / 60));
+    var yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (_sameDay(d, yesterday))
+        return i18n("Yesterday");
+    if (minutes < 24 * 60)
+        return i18nc("age in hours, compact", "%1h", Math.floor(minutes / 60));
+    return d.toLocaleDateString(Qt.locale(), SHORT_FORMAT);
+}
+
+// Footer and tooltip freshness: "Updated 1 minute ago".
+function updatedText(iso, nowMs) {
+    var d = _date(iso);
+    if (!d)
+        return "";
+    var minutes = Math.floor((nowMs - d.getTime()) / 60000);
+    if (minutes < 1)
+        return i18n("Updated just now");
+    if (minutes < 60)
+        return i18np("Updated %1 minute ago", "Updated %1 minutes ago", minutes);
+    var hours = Math.floor(minutes / 60);
+    if (hours < 24)
+        return i18np("Updated %1 hour ago", "Updated %1 hours ago", hours);
+    return i18n("Updated %1", formatDateTime(iso));
+}
+
+function apiText(rate, nextPollAt) {
+    var parts = [];
+    if (rate && rate.remaining !== null && rate.remaining !== undefined && rate.limit)
+        parts.push(i18n("API %1/%2", Number(rate.remaining).toLocaleString(Qt.locale(), "f", 0),
+                        Number(rate.limit).toLocaleString(Qt.locale(), "f", 0)));
+    if (nextPollAt)
+        parts.push(i18n("next check %1", formatTime(nextPollAt)));
+    return parts.join(" · ");
+}
+
+function accountText(account, host) {
+    if (!account)
+        return host || "";
+    return i18nc("account and host", "@%1 · %2", account, host);
+}
+
+// ---------------------------------------------------------------- errors
+
+function errorText(error, host) {
+    if (!error || !error.code)
+        return "";
+    switch (error.code) {
+    case "gh_missing": return i18n("GitHub CLI not found");
+    case "gh_unauthenticated": return i18n("Not signed in to GitHub (%1)", host || "github.com");
+    case "offline":
+        return error.cachedAt ? i18n("Offline — showing data from %1", formatTime(error.cachedAt)) : i18n("Offline");
+    case "rate_limited":
+        return error.retryAt ? i18n("GitHub rate limit reached — resumes at %1", formatTime(error.retryAt))
+                             : i18n("GitHub rate limit reached");
+    case "secondary_rate_limit":
+        return error.retryAt ? i18n("GitHub asked us to slow down — retrying at %1", formatTime(error.retryAt))
+                             : i18n("GitHub asked us to slow down");
+    case "api_error": return error.detail ? i18n("GitHub error: %1", error.detail) : i18n("GitHub error");
+    case "backend_crashed": return i18n("Review Radar backend failed — see logs");
+    }
+    return String(error.code);
+}
+
+function loginCommand(host) {
+    return "gh auth login --hostname " + (host || "github.com");
+}
