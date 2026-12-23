@@ -211,6 +211,22 @@ def build():
          "repository": {"full_name": "acme/new"}},
     ]}
     out["scenario_request_untracked"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications=request)
+    # threads on entries that cannot become visible never do (R1-006): the team-requested acme/api#60
+    # (out of scope with includeTeamRequests=false), a muted PR and one in an excluded repo
+    def subscribed(thread_id, repo, number):
+        return {"id": thread_id, "reason": "subscribed", "unread": True, "updated_at": T + "18:00:30Z",
+                "subject": {"title": f"{repo}#{number}", "type": "PullRequest",
+                            "url": f"https://api.github.com/repos/{repo}/pulls/{number}"},
+                "repository": {"full_name": repo}}
+
+    silenced = {"etag": 'W/"sil"', "threads": [
+        subscribed("9005", "acme/api", 60), subscribed("9006", "octocat/dotfiles", 9),
+        subscribed("9007", "acme/cli", 7),
+    ]}
+    out["scenario_activity_silenced"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications=silenced)
+    # ... but a thread on a draft hidden by includeDrafts=false does (a ready-for-review flip needs a full query)
+    draft = {"etag": 'W/"drf"', "threads": [subscribed("9008", "octocat/dotfiles", 11)]}
+    out["scenario_activity_draft"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications=draft)
     return out
 
 

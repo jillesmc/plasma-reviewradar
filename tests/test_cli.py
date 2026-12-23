@@ -193,11 +193,25 @@ class PollerTests(CliTestCase):
         self.assertEqual(quiet["nextPollAt"], "2026-12-23T18:02:00Z")  # the next check, not a gap-capped full
         self.assertIsNone(env.state_file("github.com-octocat-42.json")["notifications"].get("activityAt"))
         self.assertEqual(sum("graphql" in argv for argv in env.calls()), 1)
-        for scenario in ("scenario_activity_tracked", "scenario_request_untracked"):
+        for scenario in ("scenario_activity_tracked", "scenario_request_untracked", "scenario_activity_draft"):
             other = self.make_env()
             other.run("poll", "--instance", "42")
             snap = other.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO=scenario, RADAR_NOW="2026-12-23T18:01:00Z")
             self.assertEqual((snap["source"], snap["notifications"]), ("graphql", "200"), scenario)
+
+    def test_it026_silenced_entries_never_trigger_early(self):
+        """IT-026 (R1-006): subscribed threads on a team-requested out-of-scope PR (acme/api#60), a muted
+        PR (octocat/dotfiles#9) and an excluded-repo PR (acme/cli#7) -> no early full query."""
+        env = self.make_env()
+        settings = json.dumps({"excludedRepos": ["acme/cli"]})
+        env.run("poll", "--instance", "42", "--settings", settings)
+        env.run("act", "--instance", "42", "--settings", settings, "mute", "PR_kwDOAbc777",
+                RADAR_NOW="2026-12-23T18:00:10Z")
+        quiet = env.run("poll", "--instance", "42", "--settings", settings,
+                        RADAR_FAKE_SCENARIO="scenario_activity_silenced", RADAR_NOW="2026-12-23T18:01:00Z")
+        self.assertEqual((quiet["source"], quiet["notifications"]), ("cache", "200"))
+        self.assertIsNone(env.state_file("github.com-octocat-42.json")["notifications"].get("activityAt"))
+        self.assertEqual(sum("graphql" in argv for argv in env.calls()), 1)
 
     def test_manual_refresh_minimum(self):
         """--force at most once per 10 s (full.lastManualAt); a refused force is a normal tick."""

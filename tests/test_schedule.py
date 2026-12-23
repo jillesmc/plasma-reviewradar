@@ -57,7 +57,7 @@ class HybridTiming(unittest.TestCase):
     def test_ut116_only_relevant_threads_trigger_early(self):
         """UT-116: early triggers come only from threads on tracked items or with an item-creating reason."""
         st = state(last_full=100)
-        st["items"]["PR_1"] = {"node": {"repo": "Acme/API", "number": 41}}
+        st["items"]["PR_1"] = {"node": {"repo": "Acme/API", "number": 41, "relations": ["review_requested"]}}
 
         def note(reason, url):
             return {"id": reason, "reason": reason, "updated_at": ago(30), "subject": {"url": url}}
@@ -80,9 +80,49 @@ class HybridTiming(unittest.TestCase):
         other = note("subscribed", "https://api.github.com/repos/acme/api/pulls/410")
         self.assertEqual(schedule.relevant_threads([other, {"reason": "mention"}, None], st, S), [])
         team = Settings(include_team_requests=True)
-        self.assertEqual(len(schedule.relevant_threads([note("team_mention", untracked)], st, team)), 1)
+        # team review requests arrive as review_requested; team_mention never creates a tracked item
+        self.assertEqual(schedule.relevant_threads([note("team_mention", untracked)], st, team), [])
         no_assigned = Settings(include_assigned=False)
         self.assertEqual(schedule.relevant_threads([note("assign", untracked)], st, no_assigned), [])
+
+    def test_ut116_silenced_entries_never_trigger_early(self):
+        """UT-116 (R1-006): only entries that can become visible count as tracked: threads on a
+        team-requested out-of-scope PR, a muted PR or an excluded-repo PR are dropped; a thread on a
+        draft hidden only by includeDrafts=false is kept; review_requested on an untracked PR is kept."""
+        st = state(last_full=100)
+
+        def pr(repo, number, relations, **extra):
+            return {"node": {"repo": repo, "number": number, "relations": relations, "isDraft": False},
+                    "inScope": False, **extra}
+
+        st["items"].update({
+            "PR_T": pr("acme/api", 7, ["team_requested"]),
+            "PR_M": {**pr("acme/api", 8, ["review_requested"]), "muted": True, "inScope": True},
+            "PR_X": pr("acme/legacy", 9, ["authored"]),
+            "PR_D": {**pr("octocat/dotfiles", 11, ["authored"]), "node": {
+                "repo": "octocat/dotfiles", "number": 11, "relations": ["authored"], "isDraft": True}},
+            "PR_DX": {**pr("acme/legacy", 12, ["authored"]), "node": {
+                "repo": "acme/legacy", "number": 12, "relations": ["authored"], "isDraft": True}},
+        })
+        settings = Settings(excluded_repos=("acme/legacy",))
+
+        def note(reason, repo, number):
+            return {"id": f"{repo}#{number}", "reason": reason, "updated_at": ago(30),
+                    "subject": {"url": f"https://api.github.com/repos/{repo}/pulls/{number}"}}
+
+        silenced = [note("subscribed", "acme/api", 7), note("subscribed", "acme/api", 8),
+                    note("subscribed", "acme/legacy", 9), note("subscribed", "acme/legacy", 12)]
+        self.assertEqual(schedule.relevant_threads(silenced, st, settings), [])
+        self.assertFalse(plan_tick(st, NOW, settings, notif=(200, schedule.relevant_threads(silenced, st, settings))).run_full)
+        request = note("review_requested", "acme/api", 77)
+        draft = note("subscribed", "octocat/dotfiles", 11)
+        self.assertEqual(schedule.relevant_threads(silenced + [request, draft], st, settings), [request, draft])
+        self.assertTrue(plan_tick(st, NOW, settings, notif=(200, [draft])).early)
+        # the same entries count once the settings bring them back into scope
+        team = Settings(include_team_requests=True, excluded_repos=("acme/legacy",))
+        self.assertEqual(schedule.relevant_threads(silenced, st, team), [silenced[0]])
+        unexcluded = Settings()
+        self.assertEqual(schedule.relevant_threads(silenced, st, unexcluded), [silenced[2], silenced[3]])
 
     def test_ut082_sixty_second_gap(self):
         """UT-082: activity 59 s after the last full -> no full; at 60 s -> full."""
