@@ -44,6 +44,8 @@ PlasmaExtras.Representation {
 
     signal openItem(var item)
     signal markSeen(string itemId)
+    signal snoozeItem(string itemId, string kind)
+    signal muteItem(string itemId)
     signal markAllSeen()
     signal refreshRequested()
     signal toggleSection(string section)
@@ -188,6 +190,30 @@ PlasmaExtras.Representation {
 
     KQuickControlsAddons.Clipboard {
         id: clipboard
+    }
+
+    // Copy link / Copy checkout command: clipboard plus a transient confirmation (US-028, US-029).
+    function copyText(text, kind) {
+        clipboard.content = text;
+        copiedMessage.text = Labels.copiedText(kind);
+        copiedMessage.visible = true;
+        copiedTimer.restart();
+    }
+
+    ItemMenu {
+        id: itemMenu
+        host: view.host
+        onOpenRequested: item => view.openItem(item)
+        onMarkSeenRequested: itemId => view.markSeen(itemId)
+        onSnoozeRequested: (itemId, kind) => view.snoozeItem(itemId, kind)
+        onMuteRequested: itemId => view.muteItem(itemId)
+        onCopyRequested: (text, kind) => view.copyText(text, kind)
+    }
+
+    Timer {
+        id: copiedTimer
+        interval: 2500
+        onTriggered: copiedMessage.visible = false
     }
 
     header: PlasmaExtras.PlasmoidHeading {
@@ -463,10 +489,12 @@ PlasmaExtras.Representation {
                 }
 
                 delegate: ItemRow {
+                    id: itemRow
                     collapsed: view.isCollapsed(section)
                     nowMs: view.nowMs
                     onOpenRequested: item => view.openItem(item)
                     onMarkSeenRequested: itemId => view.markSeen(itemId)
+                    onMenuRequested: (anchor, x, y) => itemMenu.popupFor(itemRow.item, itemRow.canMarkSeen, anchor, x, y)
                 }
 
                 // Row insert/remove (_uiux.md Motion), all over longDuration: an inserted row
@@ -518,6 +546,12 @@ PlasmaExtras.Representation {
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) {
                         view.markSeen(item.id);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Menu
+                               || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                        const current = currentItem as ItemRow;
+                        if (current)
+                            itemMenu.popupFor(current.item, current.canMarkSeen, current, NaN, NaN);
                         event.accepted = true;
                     }
                 }
@@ -608,6 +642,20 @@ PlasmaExtras.Representation {
                 enabled: !view.polling && view.canRefresh
                 onTriggered: view.refreshRequested()
             }
+        }
+
+        // "Link copied" / "Checkout command copied", over the bottom of the list for 2.5 s.
+        Kirigami.InlineMessage {
+            id: copiedMessage
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                margins: Kirigami.Units.smallSpacing
+            }
+            visible: false
+            type: Kirigami.MessageType.Positive
+            showCloseButton: true
         }
     }
 }

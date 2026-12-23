@@ -56,12 +56,20 @@ function pollCommand(script, host, instance, settings, force) {
     return parts.join(" ");
 }
 
-// verb: "seen" (ids required) or "seen-all" (ids are the --except list).
-function actCommand(script, host, instance, settings, verb, ids) {
+// `act snooze` flag per menu choice (_dx.md CLI › act).
+var SNOOZE_FLAGS = { "1h": "--for 1h", "4h": "--for 4h", "tomorrow": "--until-tomorrow", "change": "--until-change" };
+
+// verb: "seen" (ids required), "seen-all" (ids are the --except list),
+// "snooze" (one id; snooze is a SNOOZE_FLAGS key), "mute" or "unmute" (one id).
+function actCommand(script, host, instance, settings, verb, ids, snooze) {
     var parts = _base(script, "act", host, instance, settings);
     parts.push(verb);
     ids = ids || [];
-    if (verb === "seen-all") {
+    if (verb === "snooze") {
+        if (!SNOOZE_FLAGS[snooze])
+            return "";
+        parts.push(shq(ids[0]), SNOOZE_FLAGS[snooze]);
+    } else if (verb === "seen-all") {
         if (ids.length > 0) {
             parts.push("--except");
             for (var i = 0; i < ids.length; ++i)
@@ -72,6 +80,39 @@ function actCommand(script, host, instance, settings, verb, ids) {
             parts.push(shq(ids[j]));
     }
     return parts.join(" ");
+}
+
+// `state` (raw state file): the Muted settings page reads its muted entries.
+function stateCommand(script, host, instance) {
+    return ["python3", shq(script), "state", "--host", shq(host || "github.com"), "--instance", shq(instance)].join(" ");
+}
+
+// Muted entries of a `state` document: [{id, repo, number, title}], by repo then number.
+function mutedEntries(state) {
+    var items = state && state.items ? state.items : {};
+    var out = [];
+    for (var id in items) {
+        var entry = items[id];
+        if (entry && entry.muted && entry.node)
+            out.push({ id: id, repo: String(entry.node.repo || ""), number: Number(entry.node.number) || 0,
+                       title: String(entry.node.title || "") });
+    }
+    out.sort(function (a, b) { return a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : a.number - b.number; });
+    return out;
+}
+
+// Text for "Copy checkout command" (US-029), or null when the item is not a PR.
+// github.com: `gh pr checkout 41 -R acme/api`. Any other host: the PR URL form
+// (`gh pr checkout https://ghe.acme.io/acme/api/pull/41`), which carries the
+// host itself, so the command needs no --hostname or GH_HOST (US-029.EC-2).
+function checkoutCommand(item, host) {
+    if (!item || item.kind !== "pr" || !item.repo || !item.number)
+        return null;
+    var h = String(host || "github.com").trim().toLowerCase() || "github.com";
+    if (h === "github.com")
+        return "gh pr checkout " + item.number + " -R " + item.repo;
+    var url = item.url ? String(item.url) : "https://" + h + "/" + item.repo + "/pull/" + item.number;
+    return "gh pr checkout " + url;
 }
 
 // Safety invariant 4: apply a snapshot only when its seq is newer.

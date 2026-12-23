@@ -99,6 +99,56 @@ TestCase {
         compare(except.slice(-4), ["seen-all", "--except", "X1", "X2"]);
     }
 
+    // S6: snooze, mute and unmute act commands survive the shell; an unknown snooze kind builds nothing.
+    function test_snooze_and_mute_commands() {
+        const argv = (cmd) => shellSplit(cmd).slice(3);
+        const base = ["--host", "github.com", "--instance", "7", "--settings", "{}"];
+        compare(argv(Command.actCommand("/r.py", "github.com", "7", {}, "snooze", ["PR_a"], "1h")),
+                base.concat(["snooze", "PR_a", "--for", "1h"]));
+        compare(argv(Command.actCommand("/r.py", "github.com", "7", {}, "snooze", ["PR_a"], "4h")).slice(-2), ["--for", "4h"]);
+        compare(argv(Command.actCommand("/r.py", "github.com", "7", {}, "snooze", ["I_b'c"], "tomorrow")).slice(-3),
+                ["snooze", "I_b'c", "--until-tomorrow"]);
+        compare(argv(Command.actCommand("/r.py", "github.com", "7", {}, "snooze", ["PR_a"], "change")).slice(-1), ["--until-change"]);
+        compare(Command.actCommand("/r.py", "github.com", "7", {}, "snooze", ["PR_a"], "2h; rm -rf ~"), "");
+        compare(argv(Command.actCommand("/r.py", "github.com", "7", {}, "mute", ["PR_a"])), base.concat(["mute", "PR_a"]));
+        compare(argv(Command.actCommand("/r.py", "github.com", "7", {}, "unmute", ["PR_a"])), base.concat(["unmute", "PR_a"]));
+        compare(shellSplit(Command.stateCommand("/r 1.py", "ghe.acme.io", "7")),
+                ["python3", "/r 1.py", "state", "--host", "ghe.acme.io", "--instance", "7"]);
+    }
+
+    // UT-064: checkout command for a PR on github.com; issues get none.
+    function test_ut064_checkout_command() {
+        const pr = { kind: "pr", repo: "acme/api", number: 41, url: "https://github.com/acme/api/pull/41" };
+        compare(Command.checkoutCommand(pr, "github.com"), "gh pr checkout 41 -R acme/api");
+        compare(Command.checkoutCommand(pr, ""), "gh pr checkout 41 -R acme/api");
+        compare(Command.checkoutCommand(pr, " GitHub.com "), "gh pr checkout 41 -R acme/api");
+        compare(Command.checkoutCommand({ kind: "issue", repo: "acme/api", number: 7 }, "github.com"), null);
+        compare(Command.checkoutCommand(null, "github.com"), null);
+    }
+
+    // UT-065: any other host uses the full PR URL, which carries the host.
+    function test_ut065_checkout_command_ghe() {
+        const pr = { kind: "pr", repo: "acme/api", number: 41, url: "https://ghe.acme.io/acme/api/pull/41" };
+        compare(Command.checkoutCommand(pr, "ghe.acme.io"), "gh pr checkout https://ghe.acme.io/acme/api/pull/41");
+        compare(Command.checkoutCommand({ kind: "pr", repo: "acme/api", number: 41 }, "ghe.acme.io"),
+                "gh pr checkout https://ghe.acme.io/acme/api/pull/41");
+    }
+
+    // Muted settings page: muted entries of a `state` document, sorted; others ignored.
+    function test_muted_entries() {
+        const state = { items: {
+            "B": { muted: true, node: { repo: "acme/web", number: 3, title: "Web" } },
+            "A2": { muted: true, node: { repo: "acme/api", number: 41, title: "Retry" } },
+            "A1": { muted: true, node: { repo: "acme/api", number: 9, title: "Old" } },
+            "C": { muted: false, node: { repo: "acme/api", number: 1, title: "Shown" } },
+            "D": { muted: true, node: null }
+        } };
+        compare(Command.mutedEntries(state).map(e => e.id), ["A1", "A2", "B"]);
+        compare(Command.mutedEntries(state)[1], { id: "A2", repo: "acme/api", number: 41, title: "Retry" });
+        compare(Command.mutedEntries({ schema: 1, items: {} }), []);
+        compare(Command.mutedEntries(null), []);
+    }
+
     function test_should_apply_ordering() {
         compare(Command.shouldApply(318, 317), false);
         compare(Command.shouldApply(318, 318), false);

@@ -4,12 +4,14 @@ Notifications and sound; US-008, US-013, US-014, US-017–US-021."""
 import copy
 import unittest
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from helpers import LOGIN, node
 
 from radar.clock import iso, parse_iso
 from radar import schedule
-from radar.diff import Fetched, Transition, absent_ids, apply_seen, build_events, merge_poll, reconcile
+from radar.diff import (Fetched, Transition, absent_ids, apply_mute, apply_seen, apply_snooze, build_events,
+                        merge_poll, reconcile, tomorrow_morning)
 from radar.settings import Settings, scope_hash
 from radar.state import empty_state
 
@@ -488,6 +490,127 @@ class Notifications(unittest.TestCase):
         state["items"]["PR_M0"]["snooze"] = {"until": iso(at(240)), "untilChange": None}
         r = poll(state, [node("PR_M0", author=LOGIN, checks="FAILURE", decision="REVIEW_REQUIRED")], at(5))
         self.assertEqual((r.transitions, r.events["popups"], r.events["sound"]), ([], [], None))
+
+
+def act(state, change, now, settings=S):
+    """An act verb: change user fields, then reclassify without emitting (no network)."""
+    updated, unknown = change(state)
+    return reconcile(updated, LOGIN, settings, now, False, emit=False, commit_scope=False), unknown
+
+
+class SnoozeAndMute(unittest.TestCase):
+    """Spec: Business Rules › Snooze, Mute; Safety invariant 9; US-026, US-027."""
+
+    def test_ut052_snooze_for_4h(self):
+        """UT-052: snooze 4h at 18:00 -> hidden; 21:59 still hidden; 22:00 visible, changed, snooze_ended."""
+        r = poll(fresh(), [mine(0)], at(0))
+        r, unknown = act(r.state, lambda st: apply_snooze(st, "PR_M0", "4h", at(0)), at(0))
+        self.assertEqual(unknown, [])
+        self.assertIsNone(row(r, "PR_M0"))
+        self.assertEqual(r.silenced["snoozed"], [{"id": "PR_M0", "repo": "acme/api", "number": 1, "title": "Title",
+                                                  "until": "2026-12-23T22:00:00Z"}])
+        r = poll(r.state, [mine(0)], at(239))
+        self.assertIsNone(row(r, "PR_M0"))
+        self.assertEqual(r.counts["snoozed"], 1)
+        r = poll(r.state, [mine(0)], at(240))
+        self.assertEqual((row(r, "PR_M0")["changed"], row(r, "PR_M0")["change"]), (True, {"code": "snooze_ended"}))
+        self.assertEqual((row(r, "PR_M0")["section"], r.counts["snoozed"]), ("changed", 0))
+        self.assertIsNone(r.state["items"]["PR_M0"]["snooze"])
+        # stays changed until seen, then quiet
+        r = poll(r.state, [mine(0)], at(245))
+        self.assertEqual(row(r, "PR_M0")["change"], {"code": "snooze_ended"})
+        r, _ = act_seen(r.state, ["PR_M0"], at(246))
+        self.assertFalse(row(r, "PR_M0")["changed"])
+
+    def test_ut053_until_tomorrow_is_0900_local(self):
+        """UT-053: tomorrow = 09:00 local on the next calendar date (23:30 -> next day; 00:30 -> the day after)."""
+        sp = ZoneInfo("America/Sao_Paulo")  # UTC-03:00
+        self.assertEqual(iso(tomorrow_morning(parse_iso("2026-12-24T02:30:00Z"), sp)), "2026-12-24T12:00:00Z")
+        self.assertEqual(iso(tomorrow_morning(parse_iso("2026-12-24T03:30:00Z"), sp)), "2026-12-25T12:00:00Z")
+        berlin = ZoneInfo("Europe/Berlin")  # DST: 09:00 is 08:00Z in winter, 07:00Z in summer
+        self.assertEqual(iso(tomorrow_morning(parse_iso("2026-03-28T12:00:00Z"), berlin)), "2026-03-29T07:00:00Z")
+        r = poll(fresh(), [mine(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_M0", "tomorrow", at(0), sp), at(0))
+        self.assertEqual(r.state["items"]["PR_M0"]["snooze"], {"until": "2026-12-24T12:00:00Z", "untilChange": None})
+
+    def test_ut054_until_change(self):
+        """UT-054: until-change stores the fingerprint; same -> hidden; different -> visible, changed, diff summary."""
+        r = poll(fresh(), [mine(0)], at(0))
+        fingerprint = r.state["items"]["PR_M0"]["fingerprint"]
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_M0", "change", at(0)), at(0))
+        self.assertEqual(r.state["items"]["PR_M0"]["snooze"]["untilChange"], fingerprint)
+        self.assertEqual(r.silenced["snoozed"][0]["until"], None)
+        r = poll(r.state, [mine(0)], at(600))
+        self.assertIsNone(row(r, "PR_M0"))
+        r = poll(r.state, [node("PR_M0", author=LOGIN, checks="FAILURE", decision="REVIEW_REQUIRED")], at(601))
+        self.assertEqual((row(r, "PR_M0")["changed"], row(r, "PR_M0")["change"]),
+                         (True, {"code": "checks", "from": "running", "to": "failing"}))
+        self.assertIsNone(r.state["items"]["PR_M0"]["snooze"])
+
+    def test_ut055_snoozed_item_merged_returns_once(self):
+        """UT-055: a snoozed item merged -> visible once with terminal MERGED; seen drops it."""
+        r = poll(fresh(), [mine(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_M0", "4h", at(0)), at(0))
+        merged = dict(mine(0), state="MERGED")
+        r = poll(r.state, [], at(10), lookups={"PR_M0": merged})
+        self.assertEqual((row(r, "PR_M0")["terminal"], row(r, "PR_M0")["change"]), ("MERGED", {"code": "merged"}))
+        self.assertEqual(r.counts["snoozed"], 0)
+        r, _ = act_seen(r.state, ["PR_M0"], at(11))
+        self.assertNotIn("PR_M0", r.state["items"])
+
+    def test_ut056_expiry_during_sleep_joins_catch_up(self):
+        """UT-056: snooze until 22:00, next poll at 07:00 (catch-up) -> counted in the catch-up summary."""
+        r = poll(fresh(), [needs(0), mine(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_N0", "4h", at(0)), at(0))
+        r = poll(r.state, [needs(0), mine(0)], at(13 * 60), catch_up=True)
+        self.assertEqual(r.events["popups"], [])
+        self.assertEqual(r.events["summary"], {"kind": "catch_up", "counts": {"needs_me": 1}, "itemIds": ["PR_N0"]})
+        self.assertEqual(r.events["sound"], "needs_me")
+        self.assertEqual(row(r, "PR_N0")["change"], {"code": "snooze_ended"})
+
+    def test_expiry_seen_by_act_first_still_announces(self):
+        """An act after expiry shows the item but leaves the return for the next poll to announce."""
+        r = poll(fresh(), [needs(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_N0", "1h", at(0)), at(0))
+        r, _ = act(r.state, lambda st: apply_mute(st, "NOPE", True), at(61))
+        self.assertEqual(row(r, "PR_N0")["change"], {"code": "snooze_ended"})
+        r = poll(r.state, [needs(0)], at(62))
+        self.assertEqual([t.kind for t in r.transitions], ["entered_needs_me"])
+        r = poll(r.state, [needs(0)], at(63))
+        self.assertEqual(r.transitions, [])
+
+    def test_seen_ends_an_expired_snooze(self):
+        """Marking a returned (expired, unsettled) item seen clears it for good."""
+        r = poll(fresh(), [mine(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_M0", "1h", at(0)), at(0))
+        r, _ = act_seen(r.state, ["PR_M0"], at(61))
+        self.assertFalse(row(r, "PR_M0")["changed"])
+        self.assertIsNone(r.state["items"]["PR_M0"]["snooze"])
+
+    def test_ut057_mute_and_unmute(self):
+        """UT-057: mute -> not in items, counts.muted, silenced.muted; unmute -> visible, not changed."""
+        r = poll(fresh(), [needs(0), mine(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_mute(st, "PR_N0", True), at(1))
+        self.assertIsNone(row(r, "PR_N0"))
+        self.assertEqual((r.counts["muted"], r.counts["needs_me"]), (1, 0))
+        self.assertEqual(r.silenced["muted"], [{"id": "PR_N0", "repo": "acme/api", "number": 1, "title": "Title"}])
+        r = poll(r.state, [needs(0), mine(0)], at(5))
+        self.assertEqual((r.transitions, r.counts["muted"]), ([], 1))
+        r, _ = act(r.state, lambda st: apply_mute(st, "PR_N0", False), at(6))
+        self.assertEqual((row(r, "PR_N0")["changed"], r.counts["muted"], r.silenced["muted"]), (False, 0, []))
+        r = poll(r.state, [needs(0), mine(0)], at(10))
+        self.assertEqual(r.transitions, [])  # unmuting is not news
+        _, unknown = apply_mute(r.state, "NOPE", True)
+        self.assertEqual(unknown, ["NOPE"])
+
+    def test_ut058_muted_item_merged_dropped(self):
+        """UT-058: a muted item merged -> entry deleted, not visible, no transition."""
+        r = poll(fresh(), [mine(0)], at(0))
+        r, _ = act(r.state, lambda st: apply_mute(st, "PR_M0", True), at(1))
+        r = poll(r.state, [], at(10), lookups={"PR_M0": dict(mine(0), state="MERGED")})
+        self.assertNotIn("PR_M0", r.state["items"])
+        self.assertIsNone(row(r, "PR_M0"))
+        self.assertEqual((r.transitions, r.counts["muted"], r.events["sound"]), ([], 0, None))
 
 
 if __name__ == "__main__":

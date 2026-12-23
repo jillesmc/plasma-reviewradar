@@ -127,6 +127,29 @@ function changeLine(change) {
     return text ? i18n("Changed: %1", text) : "";
 }
 
+// ---------------------------------------------------------------- item actions
+
+// Snooze choices of the row menu (US-026.AC-1), keyed like Command.SNOOZE_FLAGS.
+function snoozeText(kind) {
+    switch (kind) {
+    case "1h": return i18n("1 hour");
+    case "4h": return i18n("4 hours");
+    case "tomorrow": return i18n("Tomorrow (09:00)");
+    case "change": return i18n("Until it changes");
+    }
+    return kind ? String(kind) : "";
+}
+
+// Transient confirmation after a copy action ("link" or "checkout").
+function copiedText(kind) {
+    return kind === "checkout" ? i18n("Checkout command copied") : i18n("Link copied");
+}
+
+// One row of the Muted settings page: "acme/api#41 · Title".
+function mutedText(entry) {
+    return i18nc("muted item: repository#number · title", "%1#%2 · %3", entry.repo, String(entry.number), entry.title);
+}
+
 // ---------------------------------------------------------------- sections
 
 function sectionText(section) {

@@ -17,4 +17,9 @@ ConfigModel {
         icon: "preferences-desktop-notification-bell"
         source: "configNotifications.qml"
     }
+    ConfigCategory {
+        name: i18n("Muted")
+        icon: "notifications-disabled"
+        source: "configMuted.qml"
+    }
 }

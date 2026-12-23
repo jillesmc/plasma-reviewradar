@@ -145,8 +145,10 @@ PlasmoidItem {
         executable.connectSource(cmd);
     }
 
-    function act(verb, ids) {
-        executable.connectSource(Command.actCommand(scriptPath, configHost, instanceId, settings(), verb, ids));
+    function act(verb, ids, snooze) {
+        const cmd = Command.actCommand(scriptPath, configHost, instanceId, settings(), verb, ids, snooze);
+        if (cmd !== "")
+            executable.connectSource(cmd);
     }
 
     function openItem(item) {
@@ -355,6 +357,8 @@ PlasmoidItem {
         searchText: root.searchText
         onOpenItem: item => root.openItem(item)
         onMarkSeen: id => root.markSeen(id)
+        onSnoozeItem: (id, kind) => root.act("snooze", [id], kind)
+        onMuteItem: id => root.act("mute", [id])
         onMarkAllSeen: root.markAllSeen()
         onRefreshRequested: root.refresh(true)
         onToggleSection: section => root.toggleSection(section)

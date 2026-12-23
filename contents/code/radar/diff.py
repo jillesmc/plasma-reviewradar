@@ -6,14 +6,15 @@ No I/O. Responsibilities:
   reconcile   -- baseline/scope widening, classify, then diff;
   diff        -- changed flag and change summary, sections, transitions with
                  notified keys, counts, silenced lists and events;
-  apply_seen  -- the user's seen acknowledgement (user fields only).
+  apply_seen  -- the user's seen acknowledgement (user fields only);
+  apply_snooze / apply_mute -- the snooze and mute user fields (S6 act verbs).
 """
 
 from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone, tzinfo
 
 from .classify import Item, classify, in_scope, node_in_scope, relations_from_node, severity
 from .clock import iso, parse_iso
@@ -114,6 +115,9 @@ def merge_poll(state: dict, fetched: Fetched, login: str, now: datetime) -> dict
         if entry.get("terminal"):
             entry["terminal"] = None
             entry["pendingChange"] = {"code": "reopened"}
+        until = parse_iso((entry.get("snooze") or {}).get("until"))
+        if entry.get("orphanSince") and until is not None and until <= now:
+            entry["snooze"] = None  # expired while hidden: a tombstone returns without a transition
         entry["node"] = node
         entry["orphanSince"] = None
         entry["lastPresentAt"] = stamp
@@ -207,19 +211,63 @@ def describe_change(seen: dict | None, facts: dict, login: str) -> dict:
 
 
 # --------------------------------------------------------------------------
-# snooze (stored by S6 verbs; read here so silenced items are honored)
+# snooze
 
 
-def snoozed_until(entry: dict, fingerprint: str, now: datetime) -> tuple[bool, str | None]:
+SNOOZE_FOR = {"1h": 3600, "4h": 4 * 3600}
+SNOOZE_KINDS = (*SNOOZE_FOR, "tomorrow", "change")
+TOMORROW_HOUR = 9  # "Tomorrow" means 09:00 local time on the next calendar date
+
+
+def tomorrow_morning(now: datetime, tz: tzinfo | None = None) -> datetime:
+    """09:00 local on the calendar date after `now` (tz None: the system zone, DST-aware)."""
+    day = now.astimezone(tz).date() + timedelta(days=1)
+    if tz is None:
+        target = datetime(day.year, day.month, day.day, TOMORROW_HOUR).astimezone()
+    else:
+        target = datetime(day.year, day.month, day.day, TOMORROW_HOUR, tzinfo=tz)
+    return target.astimezone(timezone.utc)
+
+
+def snooze_record(kind: str, entry: dict, now: datetime, tz: tzinfo | None = None) -> dict:
+    """The persisted snooze for a kind in SNOOZE_KINDS.
+
+    `untilChange` holds the fingerprint at snooze time; `facts` keeps the facts
+    behind it so the return names what changed (US-026.EC-1).
+    """
+    if kind == "change":
+        return {"until": None, "untilChange": entry.get("fingerprint"), "facts": dict(entry.get("facts") or {})}
+    if kind == "tomorrow":
+        until = tomorrow_morning(now, tz)
+    elif kind in SNOOZE_FOR:
+        until = now + timedelta(seconds=SNOOZE_FOR[kind])
+    else:
+        raise ValueError(f"unknown snooze kind: {kind}")
+    return {"until": iso(until), "untilChange": None}
+
+
+def snooze_status(entry: dict, fingerprint: str, facts: dict, now: datetime,
+                  login: str = "") -> tuple[bool, str | None, dict | None]:
+    """(active, until, ended_change) of an entry's snooze.
+
+    A timed snooze ends at `until` with change `snooze_ended`; an until-change
+    snooze ends when the fingerprint differs from the one at snooze time, with
+    the summary of that difference.
+    """
     snooze = entry.get("snooze")
     if not snooze:
-        return False, None
+        return False, None, None
     until = parse_iso(snooze.get("until"))
     if until is not None:
-        return (now < until), snooze.get("until")
+        if now < until:
+            return True, snooze.get("until"), None
+        return False, None, {"code": "snooze_ended"}
     if snooze.get("untilChange"):
-        return snooze["untilChange"] == fingerprint, None
-    return False, None
+        if snooze["untilChange"] == fingerprint:
+            return True, None, None
+        before = snooze.get("facts") or entry.get("seenFacts")
+        return False, None, describe_change(before, facts, login)
+    return False, None, None
 
 
 # --------------------------------------------------------------------------
@@ -326,8 +374,21 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             entry["seenAt"] = entry.get("seenAt") or stamp
             entry["pendingChange"] = None
 
+        snoozed, until, ended = snooze_status(entry, item.fingerprint, item.facts, now, login)
+        if terminal:  # a merged or closed item returns once, snoozed or not (US-026.EC-2)
+            snoozed, ended = False, None
+        # An expired snooze returns the item as changed. Only an emitting poll ends
+        # it for good (and re-arms its transitions); act and error ticks just show it.
+        settle = ended is not None and emit
+        if settle:
+            entry["snooze"] = None
+            entry["pendingChange"] = dict(ended)
+            entry["notified"] = []
+
         if terminal:
             changed, change = True, {"code": terminal.lower()}
+        elif ended:
+            changed, change = True, dict(ended)
         elif entry.get("pendingChange"):
             changed, change = True, dict(entry["pendingChange"])
         elif entry.get("seenFingerprint") is None:
@@ -347,7 +408,6 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             section = "waiting"
 
         scoped = in_scope(item, settings)
-        snoozed, until = snoozed_until(entry, item.fingerprint, now)
         muted = bool(entry.get("muted"))
         brief = {"id": item.id, "repo": item.repo, "number": item.number, "title": item.title}
         if not scoped:
@@ -355,10 +415,10 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
         elif muted:
             counts["muted"] += 1
             silenced["muted"].append(brief)
-        elif snoozed and not terminal:
+        elif snoozed:
             counts["snoozed"] += 1
             silenced["snoozed"].append({**brief, "until": until})
-        is_silenced = (not scoped) or muted or (snoozed and not terminal)
+        is_silenced = (not scoped) or muted or snoozed
 
         if not is_silenced:
             holding = _holding_keys(item, changed, terminal)
@@ -366,7 +426,8 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             if emit and not fresh and not baseline:
                 new_keys = [k for k in holding if k not in notified]
                 transitions.extend(_pick_transition(item, new_keys, change)[:1])
-            entry["notified"] = sorted(holding)
+            if ended is None or settle:  # keep an unsettled return announceable by the next poll
+                entry["notified"] = sorted(holding)
             row = _view(item, section, changed, change, terminal)
             rows.append(row)
             counts[section] += 1
@@ -475,8 +536,41 @@ def apply_seen(state: dict, ids, now: datetime) -> tuple[dict, list[str]]:
         if entry.get("terminal"):
             del items[item_id]
             continue
+        if entry.get("snooze") and not snooze_status(entry, entry.get("fingerprint"), entry.get("facts") or {},
+                                                     now)[0]:
+            entry["snooze"] = None  # seeing a returned item ends its snooze
         entry["seenFingerprint"] = entry.get("fingerprint")
         entry["seenFacts"] = dict(entry.get("facts") or {})
         entry["seenAt"] = stamp
         entry["pendingChange"] = None
     return state, unknown
+
+
+def _target(items: dict, item_id: str) -> dict | None:
+    entry = items.get(item_id)
+    if not entry or not entry.get("node") or entry.get("orphanSince"):
+        return None
+    return entry
+
+
+def apply_snooze(state: dict, item_id: str, kind: str, now: datetime,
+                 tz: tzinfo | None = None) -> tuple[dict, list[str]]:
+    """Snooze one item (kind in SNOOZE_KINDS). Returns (state, unknown ids)."""
+    state = copy.deepcopy(state)
+    entry = _target(state.setdefault("items", {}), item_id)
+    if entry is None:
+        return state, [item_id]
+    entry["snooze"] = snooze_record(kind, entry, now, tz)
+    return state, []
+
+
+def apply_mute(state: dict, item_id: str, muted: bool) -> tuple[dict, list[str]]:
+    """Mute or unmute one item. A muted item that gets merged or closed is dropped
+    by merge_poll. Returns (state, unknown ids)."""
+    state = copy.deepcopy(state)
+    items = state.setdefault("items", {})
+    entry = items.get(item_id) if not muted else _target(items, item_id)
+    if entry is None:
+        return state, [item_id]
+    entry["muted"] = muted
+    return state, []

@@ -24,6 +24,16 @@ TestCase {
         compare(Labels.changeText(null), "");
     }
 
+    // S6: snooze menu choices, copy confirmations, silenced footer line, Muted page rows.
+    function test_item_action_texts() {
+        compare(["1h", "4h", "tomorrow", "change"].map(k => Labels.snoozeText(k)),
+                ["1 hour", "4 hours", "Tomorrow (09:00)", "Until it changes"]);
+        compare(Labels.copiedText("link"), "Link copied");
+        compare(Labels.copiedText("checkout"), "Checkout command copied");
+        compare(Labels.changeText({ code: "snooze_ended" }), "Snooze ended");
+        compare(Labels.mutedText({ repo: "acme/api", number: 41, title: "Add <b>retry</b>" }), "acme/api#41 · Add <b>retry</b>");
+    }
+
     function test_summary_title_plural() {
         compare(Labels.summaryTitle({ kind: "coalesced", counts: { needs_me: 5 } }), "5 items need you");
         compare(Labels.summaryTitle({ kind: "coalesced", counts: { needs_me: 1 } }), "1 item needs you");

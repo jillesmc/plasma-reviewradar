@@ -4,6 +4,9 @@
     radar.py poll  --host HOST --instance ID [--settings JSON] [--force] [--dry-run]
     radar.py act   --host HOST --instance ID [--settings JSON] seen ID [ID...]
     radar.py act   --host HOST --instance ID [--settings JSON] seen-all [--except ID...]
+    radar.py act   --host HOST --instance ID snooze ID (--for 1h|4h | --until-tomorrow | --until-change)
+    radar.py act   --host HOST --instance ID mute ID
+    radar.py act   --host HOST --instance ID unmute ID
     radar.py act   --host HOST --instance ID reset
     radar.py state --host HOST --instance ID
     radar.py check-sound (--event ID | --file PATH)
@@ -65,6 +68,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_all = actions.add_parser("seen-all", help="mark every visible item seen")
     _common(p_all, nested=True)
     p_all.add_argument("--except", dest="except_ids", nargs="*", default=[], metavar="ID")
+    p_snooze = actions.add_parser("snooze", help="hide an item until a time or until it changes")
+    _common(p_snooze, nested=True)
+    p_snooze.add_argument("id", metavar="ID")
+    when = p_snooze.add_mutually_exclusive_group(required=True)
+    when.add_argument("--for", dest="snooze", choices=("1h", "4h"), help="hide for 1 or 4 hours")
+    when.add_argument("--until-tomorrow", dest="snooze", action="store_const", const="tomorrow",
+                      help="hide until 09:00 local time tomorrow")
+    when.add_argument("--until-change", dest="snooze", action="store_const", const="change",
+                      help="hide until the item changes on GitHub")
+    for name, text in (("mute", "hide an item until unmuted"), ("unmute", "show a muted item again")):
+        p_mute = actions.add_parser(name, help=text)
+        _common(p_mute, nested=True)
+        p_mute.add_argument("id", metavar="ID")
     p_reset = actions.add_parser("reset", help="delete this account's state for the instance")
     _common(p_reset, nested=True)
 
@@ -91,6 +107,10 @@ def main(argv=None) -> int:
         out = check_sound(file=args.file, dnd_on=dnd.inhibited())
     elif args.action == "reset":
         out = reset(args.host, args.instance)
+    elif args.action == "snooze":
+        out = act(args.host, args.instance, settings, "snooze", ids=[args.id], snooze=args.snooze)
+    elif args.action in ("mute", "unmute"):
+        out = act(args.host, args.instance, settings, args.action, ids=[args.id])
     elif args.action == "seen":
         out = act(args.host, args.instance, settings, "seen", ids=args.ids)
     else:

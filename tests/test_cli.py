@@ -431,6 +431,47 @@ class ActTests(CliTestCase):
         self.assertEqual((out["counts"]["anyChanged"], out["counts"]["changed"]), (1, 0))
 
 
+    def test_it008_snooze_mute_unmute(self):
+        """IT-008: snooze --for 1h -> silenced.snoozed; poll at +1h -> snooze_ended; mute -> silenced.muted; unmute."""
+        env = self.make_env()
+        first = env.run("poll", "--instance", "42")
+        target = first["items"][0]["id"]
+        snap = env.run("act", "--instance", "42", "snooze", target, "--for", "1h")
+        self.assertEqual((snap["source"], snap["events"]["popups"]), ("cache", []))
+        self.assertNotIn(target, by_id(snap))
+        self.assertEqual([(s["id"], s["until"]) for s in snap["silenced"]["snoozed"]],
+                         [(target, "2026-12-23T19:00:00Z")])
+        self.assertEqual(snap["counts"]["snoozed"], 1)
+        back = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T19:00:00Z")
+        self.assertEqual((by_id(back)[target]["changed"], by_id(back)[target]["change"]),
+                         (True, {"code": "snooze_ended"}))
+        self.assertEqual(back["silenced"]["snoozed"], [])
+        muted = env.run("act", "--instance", "42", "mute", target, RADAR_NOW="2026-12-23T19:00:00Z")
+        self.assertNotIn(target, by_id(muted))
+        self.assertEqual([m["id"] for m in muted["silenced"]["muted"]], [target])
+        self.assertTrue(env.state_file("github.com-octocat-42.json")["items"][target]["muted"])
+        shown = env.run("act", "--instance", "42", "unmute", target, RADAR_NOW="2026-12-23T19:00:00Z")
+        self.assertIn(target, by_id(shown))
+        self.assertEqual(shown["silenced"]["muted"], [])
+
+    def test_snooze_kinds_and_usage(self):
+        """--until-tomorrow (09:00 local via TZ), --until-change, unknown id, and a missing kind (exit 2)."""
+        env = self.make_env()
+        first = env.run("poll", "--instance", "42")
+        target = first["items"][0]["id"]
+        calls_after_poll = len(env.calls())
+        env.run("act", "--instance", "42", "snooze", target, "--until-tomorrow", TZ="America/Sao_Paulo",
+                RADAR_NOW="2026-12-24T02:30:00Z")
+        entry = env.state_file("github.com-octocat-42.json")["items"][target]
+        self.assertEqual(entry["snooze"], {"until": "2026-12-24T12:00:00Z", "untilChange": None})
+        env.run("act", "--instance", "42", "snooze", target, "--until-change")
+        entry = env.state_file("github.com-octocat-42.json")["items"][target]
+        self.assertEqual((entry["snooze"]["until"], entry["snooze"]["untilChange"]), (None, entry["fingerprint"]))
+        unknown = env.run("act", "--instance", "42", "snooze", "NOPE", "--for", "4h")
+        self.assertEqual(unknown["warnings"], ["unknown_item"])
+        env.run("act", "--instance", "42", "snooze", target, expect_code=2)
+        env.run("act", "--instance", "42", "snooze", target, "--for", "2h", expect_code=2)
+        self.assertEqual(len(env.calls()), calls_after_poll)  # act never runs gh
 
 class ScopeTests(CliTestCase):
     def test_it013_scope_settings(self):

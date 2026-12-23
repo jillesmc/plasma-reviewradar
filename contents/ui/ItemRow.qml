@@ -8,6 +8,7 @@ import "labels.js" as Labels
 // One tracked item: type icon, owner/repo#n, title (2 lines, then elided),
 // reason chips, the change line, relative time and the changed dot. Click or
 // Enter opens it (and marks it seen); the hover action or Space marks it seen.
+// The More button, a right-click or the Menu key opens the row menu (ItemMenu).
 PlasmaComponents3.ItemDelegate {
     id: row
 
@@ -19,6 +20,8 @@ PlasmaComponents3.ItemDelegate {
 
     signal openRequested(var item)
     signal markSeenRequested(string itemId)
+    // x/y are NaN to open below `anchor` (More button), else a point in `anchor`.
+    signal menuRequested(var anchor, real x, real y)
 
     readonly property var item: JSON.parse(json)
     readonly property bool isPr: item.kind === "pr"
@@ -74,6 +77,11 @@ PlasmaComponents3.ItemDelegate {
 
     onClicked: openRequested(item)
 
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: eventPoint => row.menuRequested(row, eventPoint.position.x, eventPoint.position.y)
+    }
+
     PlasmaComponents3.ToolTip.text: {
         const lines = [titleText];
         if (item.author)
@@ -85,7 +93,7 @@ PlasmaComponents3.ItemDelegate {
             lines.push(reasons);
         return lines.join("\n");
     }
-    PlasmaComponents3.ToolTip.visible: hovered && !markSeenButton.hovered
+    PlasmaComponents3.ToolTip.visible: hovered && !markSeenButton.hovered && !moreButton.hovered
     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
 
     // Read-only tag: theme-colored 1 px border and text (Kirigami.Chip is interactive and oversized).
@@ -205,6 +213,22 @@ PlasmaComponents3.ItemDelegate {
             activeFocusOnTab: false
             onClicked: row.markSeenRequested(row.item.id)
             PlasmaComponents3.ToolTip.text: i18n("Mark seen (Space)")
+            PlasmaComponents3.ToolTip.visible: hovered
+        }
+
+        PlasmaComponents3.ToolButton {
+            id: moreButton
+            Layout.alignment: Qt.AlignVCenter
+            icon.name: "overflow-menu"
+            display: PlasmaComponents3.AbstractButton.IconOnly
+            text: i18n("More")
+            Accessible.name: text
+            readonly property bool shown: row.hovered || row.highlighted
+            opacity: shown ? 1 : 0
+            enabled: shown
+            activeFocusOnTab: false
+            onClicked: row.menuRequested(moreButton, NaN, NaN)
+            PlasmaComponents3.ToolTip.text: i18n("More actions (Menu)")
             PlasmaComponents3.ToolTip.visible: hovered
         }
     }
