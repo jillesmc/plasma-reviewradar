@@ -168,7 +168,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 
 ### Classifier additions
 
-- **UT-122** (boundary): two nodes differing only in `createdAt` → identical fingerprint and facts, `createdAt` not in the facts; `Item.created_at` carries the value (`""` when missing). `normalize` keeps `createdAt` from the recorded GraphQL node.
+- **UT-122** (boundary): two nodes differing only in `createdAt` → identical fingerprint and facts, `createdAt` not in the facts; `Item.created_at` carries the value (`None` when missing, so the snapshot says `null`; QML sorts it last). `normalize` keeps `createdAt` from the recorded GraphQL node.
 
 ### Sound themes (Spec: Business Rules › Notifications and sound › source; `_dx.md` `list-sounds`)
 

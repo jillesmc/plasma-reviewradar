@@ -76,7 +76,7 @@ class Item:
     facts: dict = field(compare=False)
     updated_at: str = ""
     teams: tuple = ()
-    created_at: str = ""  # popup sort only; never a fingerprint fact
+    created_at: str | None = None  # popup sort only; never a fingerprint fact (None: older state)
 
 
 # --------------------------------------------------------------------------
@@ -362,7 +362,7 @@ def classify_node(node: dict, login: str, settings: Settings, seen_at: str | Non
         facts=facts,
         updated_at=node.get("updatedAt") or "",
         teams=teams,
-        created_at=node.get("createdAt") or "",
+        created_at=node.get("createdAt") or None,
     )
 
 

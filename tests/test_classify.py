@@ -134,7 +134,7 @@ class FingerprintAndBots(unittest.TestCase):
         self.assertEqual((a.created_at, b.created_at), ("2026-12-01T09:00:00Z", "2026-11-02T09:00:00Z"))
         self.assertEqual((a.fingerprint, a.facts), (b.fingerprint, b.facts))
         self.assertNotIn("createdAt", a.facts)
-        self.assertEqual(classify_one(node(created=None)).created_at, "")
+        self.assertIsNone(classify_one(node(created=None)).created_at)  # snapshot null (older state)
 
     def test_ut017_bot_comment(self):
         """UT-017: Bot comment -> no new_comment, but the fingerprint changes."""

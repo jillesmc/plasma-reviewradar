@@ -116,6 +116,9 @@ TestCase {
         compare(ConfigPages.dialogFolder("event:bell", "needs_me", "/usr/share/sounds/ocean/stereo"),
                 "file:///usr/share/sounds/ocean/stereo");
         compare(ConfigPages.dialogFolder("event:bell", "needs_me", null), "file:///usr/share/sounds");
+        // "#" and "?" stay inside the path, never a fragment or query (R2-003)
+        compare(ConfigPages.dialogFolder("file:/home/u/Sounds #2/why?/ping.oga", "changed", null),
+                "file:///home/u/Sounds%20%232/why%3F");
     }
 
     function test_paths_and_names() {

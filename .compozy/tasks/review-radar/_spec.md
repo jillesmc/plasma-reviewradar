@@ -349,6 +349,7 @@ External: GitHub REST and GraphQL through `gh`; the freedesktop notifications se
   - `org.kde.plasma.plasmoid`, `org.kde.plasma.core`, `org.kde.plasma.components`, `org.kde.plasma.extras`;
   - `org.kde.plasma.workspace.components` (BadgeOverlay), `org.kde.plasma.plasma5support`;
   - `org.kde.kirigami`, `org.kde.kcmutils`, `org.kde.notification`, `org.kde.kquickcontrolsaddons` (Clipboard);
+  - `org.kde.ksvg` (KF6, `FrameSvgItem`: the section header reads the theme frame margins under its extra top inset);
   - Qt: `QtQuick`, `QtQuick.Layouts`, `QtQuick.Shapes` (ring), `QtQuick.Dialogs` (sound file picker), `QtQuick.Window` (`Screen.height`).
 
 ## Implementation Design

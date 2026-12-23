@@ -84,6 +84,12 @@ class ChangeDetection(unittest.TestCase):
         r = poll(r.state, [node("PR_1", author=LOGIN, checks="PENDING"), node("PR_2", author=LOGIN, checks="PENDING")], at(5))
         self.assertEqual((row(r, "PR_2")["changed"], row(r, "PR_2")["change"]), (True, {"code": "new"}))
 
+    def test_ut122_snapshot_created_at_null_for_older_state(self):
+        """UT-122: a persisted node without createdAt (older state) -> the snapshot row says null, not ""."""
+        r = poll(fresh(), [node(author=LOGIN, created=None), node("PR_2", author=LOGIN)], at(0))
+        self.assertIsNone(row(r, "PR_1")["createdAt"])
+        self.assertEqual(row(r, "PR_2")["createdAt"], "2026-12-01T09:00:00Z")
+
     def test_ut024_apply_seen(self):
         """UT-024: apply_seen sets seenFingerprint/seenAt; new_comment drops; fingerprint unchanged."""
         base = node("I_1", kind="issue", author=LOGIN, comment=("alice", "2026-12-23T17:00:00Z"))

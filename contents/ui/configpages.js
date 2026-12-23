@@ -156,7 +156,8 @@ function dialogFolder(source, cls, themeFolder) {
     var dir = current.kind === "file" ? current.value.slice(0, current.value.lastIndexOf("/")) : "";
     if (!dir)
         dir = themeFolder ? String(themeFolder) : "/usr/share/sounds";
-    return "file://" + encodeURI(dir);
+    // Each segment through encodeURIComponent: encodeURI would leave "#" and "?" in place.
+    return "file://" + dir.split("/").map(encodeURIComponent).join("/");
 }
 
 // Index of the current source in soundOptions(source, cls).

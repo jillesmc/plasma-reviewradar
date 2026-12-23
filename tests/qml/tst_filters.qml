@@ -120,7 +120,7 @@ TestCase {
             it("C1", "pr", "changed", "zeta/x", { updatedAt: "2026-12-23T09:00:00Z", createdAt: "2026-12-20T09:00:00Z", number: 9 }),
             it("W1", "pr", "waiting", "acme/cli", { updatedAt: "2026-12-23T08:00:00Z", createdAt: "2026-12-05T09:00:00Z", number: 5 }),
             it("W2", "issue", "waiting", "acme/api", { updatedAt: "2026-12-23T11:00:00Z", createdAt: "2026-12-05T09:00:00Z", number: 7 }),
-            it("W3", "pr", "waiting", "ACME/cli", { updatedAt: "2026-12-23T13:00:00Z", createdAt: "", number: 3 }),
+            it("W3", "pr", "waiting", "ACME/cli", { updatedAt: "2026-12-23T13:00:00Z", createdAt: null, number: 3 }),
             it("W4", "pr", "waiting", "acme/api", { updatedAt: "", createdAt: "2026-12-22T09:00:00Z", number: 4 })
         ];
     }
