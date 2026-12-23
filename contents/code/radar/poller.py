@@ -239,7 +239,7 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
         if plan.blocked or idle:
             # blocked: no GitHub call inside an exhausted window or a secondary-limit wait (invariant 8)
             result = reconcile(state, login, settings, now, dnd_on, emit=idle and not dry_run,
-                               catch_up=bool(state.get("catchUpPending")))
+                               commit_scope=False, catch_up=bool(state.get("catchUpPending")))
             saved = result.state if idle else state
             schedule.record_tick_end(saved, now, settings)  # idle or a self-imposed wait: never a gap
             if not dry_run:
@@ -286,7 +286,7 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
             error = _error(failure.code, failure.detail, saved, _retry_at(failure.code, saved, now, settings))
         elif fetched is None:  # notifications only: 304, or 200 without activity after the last full run
             result = reconcile(fresh, login, settings, now, dnd_on, emit=not dry_run,
-                               catch_up=bool(fresh.get("catchUpPending")))
+                               commit_scope=False, catch_up=bool(fresh.get("catchUpPending")))
             saved = result.state
             schedule.record_tick_end(saved, now, settings)
         else:
@@ -340,7 +340,7 @@ def act(host: str, instance: str, settings: Settings, verb: str, ids=(), except_
     with store.locked():
         state = store.load(now)
         seq = _next_seq(state, host, instance, store)
-        current = reconcile(state, login, settings, now, dnd_on, emit=False, widen=False)
+        current = reconcile(state, login, settings, now, dnd_on, emit=False, commit_scope=False)
         if verb == "seen":
             targets = list(ids)
         else:  # seen-all
@@ -349,7 +349,7 @@ def act(host: str, instance: str, settings: Settings, verb: str, ids=(), except_
         updated, unknown = apply_seen(current.state, targets, now)
         if unknown:
             warnings.append("unknown_item")
-        result = reconcile(updated, login, settings, now, dnd_on, emit=False, widen=False)
+        result = reconcile(updated, login, settings, now, dnd_on, emit=False, commit_scope=False)
         result.state["seq"] = seq
         if store.existed:
             store.save(result.state)

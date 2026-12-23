@@ -5,13 +5,16 @@ import org.kde.kirigami as Kirigami
 
 import "labels.js" as Labels
 
-// Clickable section header: chevron, localized name and count. Clicking (or
+// Clickable section header: chevron, localized name and count ("2/5" while
+// view filters hide some of the section, US-023.AC-3). Clicking (or
 // Space/Enter when focused) collapses or expands the section (US-005.AC-3).
 PlasmaComponents3.ItemDelegate {
     id: header
 
     property string sectionKey: ""
     property int count: 0
+    // Items of the section before view filters; -1 when unknown.
+    property int total: -1
     property bool collapsed: false
 
     signal toggleRequested(string sectionKey)
@@ -49,7 +52,7 @@ PlasmaComponents3.ItemDelegate {
         }
 
         PlasmaComponents3.Label {
-            text: Number(header.count).toLocaleString(Qt.locale(), "f", 0)
+            text: Labels.sectionCountText(header.count, header.total < 0 ? header.count : header.total)
             color: Kirigami.Theme.disabledTextColor
         }
     }

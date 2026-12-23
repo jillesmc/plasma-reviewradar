@@ -8,10 +8,12 @@ import org.kde.kirigami as Kirigami
 import org.kde.kquickcontrolsaddons as KQuickControlsAddons
 
 import "labels.js" as Labels
+import "filters.js" as Filters
 
-// Popup: header (title, refresh, mark all seen, settings), banners (error,
-// offline, rate limit), the sectioned list (Needs me → Changed → Waiting on
-// others) or a placeholder, and the footer.
+// Popup: header (title, refresh, mark all seen, filters, settings), banners
+// (error, offline, rate limit, hidden by filters, mark-all confirmation), the
+// search field, the sectioned list (Needs me → Changed → Waiting on others) or
+// a placeholder, and the footer.
 // 30 grid units wide; grows with content up to 75 % of the screen height,
 // then the list scrolls vertically (never horizontally). Header and footer
 // stay pinned outside the scroll area.
@@ -34,6 +36,11 @@ PlasmaExtras.Representation {
     property double nowMs: Date.now()
     property bool expanded: false
     property var collapsedSections: []
+    // Filters.apply() result over the snapshot items, the persisted filter set
+    // and the search text (owned by main.qml).
+    property var filterView: Filters.apply([], {}, "")
+    property var filters: Filters.normalize({})
+    property string searchText: ""
 
     signal openItem(var item)
     signal markSeen(string itemId)
@@ -42,14 +49,19 @@ PlasmaExtras.Representation {
     signal toggleSection(string section)
     signal configureRequested()
     signal closeRequested()
+    signal searchEdited(string text)
+    signal toggleFilter(string group, string value)
+    signal clearFilters()
 
-    readonly property bool canMarkAll: hasData && counts && counts.anyChanged > 0
+    // Only listed items are marked: hidden ones go to --except (US-009.AC-1).
+    readonly property bool canMarkAll: hasData && filterView.anyChanged > 0
+    readonly property bool filtersActive: Filters.isActive(filters)
     readonly property bool canRefresh: refreshBlockedUntil === ""
     // Screen.height is 0 until the popup window exists; never collapse to 0 then.
     readonly property real maxHeight: Screen.height > 0 ? Screen.height * 0.75 : Kirigami.Units.gridUnit * 40
     readonly property real chromeHeight: (header ? header.implicitHeight : 0) + (footer && footer.visible ? footer.implicitHeight : 0)
-        + (banner.visible ? banner.implicitHeight + Kirigami.Units.smallSpacing * 2 : 0)
-    // "", "loading", "all_clear", "gh_missing", "signed_out" or "error".
+        + (topArea.visible ? topArea.implicitHeight + Kirigami.Units.smallSpacing * 2 : 0)
+    // "", "loading", "all_clear", "no_matches", "gh_missing", "signed_out" or "error".
     readonly property string placeholderState: {
         if (model && model.count > 0)
             return "";
@@ -62,17 +74,26 @@ PlasmaExtras.Representation {
             return error ? "error" : "loading";
         if (error && !error.cachedAt)
             return "error";
+        // The snapshot lists items, but the view filters or the search hide them all.
+        if (filterView.total > 0)
+            return "no_matches";
         return "all_clear";
     }
     // Error, offline and rate-limit banner over cached data (_uiux S3). The
     // no-data error states are full placeholders instead, never both.
     readonly property var bannerInfo: placeholderState === "" || placeholderState === "all_clear"
-        ? Labels.errorBanner(error, host) : null
+        || placeholderState === "no_matches" ? Labels.errorBanner(error, host) : null
+    // The search field shows whenever there is something to search.
+    readonly property bool searchVisible: hasData && filterView.total > 0
+    readonly property bool hiddenBannerVisible: hasData && filterView.hidden > 0
+    // The mark-all confirmation is shown for 3 s after Mark all as seen.
+    property bool markedVisible: false
 
     readonly property real placeholderHeight: {
         switch (placeholderState) {
         case "loading": return loadingBox.implicitHeight;
         case "all_clear": return allClearMessage.implicitHeight;
+        case "no_matches": return noMatchesMessage.implicitHeight;
         case "gh_missing": return ghMissingMessage.implicitHeight;
         case "signed_out": return signedOutMessage.implicitHeight;
         case "error": return errorMessage.implicitHeight;
@@ -102,6 +123,29 @@ PlasmaExtras.Representation {
         return JSON.parse(model.get(list.currentIndex).json);
     }
 
+    function requestMarkAll() {
+        if (!canMarkAll)
+            return;
+        markedMessage.text = Labels.markedAllText(filterView.visible.length, filterView.hiddenIds.length);
+        markedVisible = true;
+        markedTimer.restart();
+        view.markAllSeen();
+    }
+
+    function focusSearch(text) {
+        if (!searchVisible)
+            return false;
+        searchField.forceActiveFocus();
+        if (text)
+            searchField.insert(searchField.cursorPosition, text);
+        return true;
+    }
+
+    onSearchTextChanged: {
+        if (searchField.text !== searchText)
+            searchField.text = searchText;
+    }
+
     Layout.preferredWidth: Kirigami.Units.gridUnit * 30
     Layout.minimumWidth: Kirigami.Units.gridUnit * 20
     // A placeholder must fit whole (its action button included); a list may scroll.
@@ -115,7 +159,11 @@ PlasmaExtras.Representation {
         if (expanded) {
             list.currentIndex = -1;
             list.positionViewAtBeginning();
-            list.forceActiveFocus();
+            // The search field comes first, then the rows (_uiux keyboard rules).
+            if (!focusSearch(""))
+                list.forceActiveFocus();
+        } else {
+            markedVisible = false;
         }
     }
 
@@ -125,9 +173,13 @@ PlasmaExtras.Representation {
         if (ctrl && event.key === Qt.Key_R) {
             view.refreshRequested();
         } else if (ctrl && shift && event.key === Qt.Key_A) {
-            view.markAllSeen();
+            view.requestMarkAll();
         } else if (event.key === Qt.Key_Escape) {
-            view.closeRequested();
+            // Esc clears the search first, then closes the popup.
+            if (view.searchText !== "")
+                view.searchEdited("");
+            else
+                view.closeRequested();
         } else {
             return;
         }
@@ -200,7 +252,7 @@ PlasmaExtras.Representation {
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: i18n("Mark all as seen (Ctrl+Shift+A)")
                     Accessible.name: i18n("Mark all as seen")
-                    onClicked: view.markAllSeen()
+                    onClicked: view.requestMarkAll()
                 }
 
                 HoverHandler {
@@ -208,6 +260,42 @@ PlasmaExtras.Representation {
                 }
                 PlasmaComponents3.ToolTip.text: view.canMarkAll ? markAllButton.text : i18n("Nothing to mark")
                 PlasmaComponents3.ToolTip.visible: markAllHover.hovered
+            }
+
+            PlasmaComponents3.ToolButton {
+                id: filterButton
+                icon.name: "view-filter"
+                display: PlasmaComponents3.AbstractButton.IconOnly
+                text: i18n("Filters")
+                checked: filterMenu.visible
+                Accessible.name: text
+                Accessible.description: view.filtersActive ? i18n("Filters active") : ""
+                onClicked: filterMenu.popup(filterButton, 0, filterButton.height)
+                PlasmaComponents3.ToolTip.text: view.filtersActive ? i18n("Filters (active)") : text
+                PlasmaComponents3.ToolTip.visible: hovered && !filterMenu.visible
+
+                // Active-state dot, also when the filters hide nothing (US-024.EC-1).
+                Rectangle {
+                    anchors {
+                        top: parent.top
+                        right: parent.right
+                        margins: Kirigami.Units.smallSpacing
+                    }
+                    width: Kirigami.Units.smallSpacing * 2
+                    height: width
+                    radius: width / 2
+                    color: Kirigami.Theme.highlightColor
+                    visible: view.filtersActive
+                }
+
+                FilterMenu {
+                    id: filterMenu
+                    items: view.snapshot && view.snapshot.items ? view.snapshot.items : []
+                    filters: view.filters
+                    onToggleRequested: (group, value) => view.toggleFilter(group, value)
+                    onClearRequested: view.clearFilters()
+                    onScopeSettingsRequested: view.configureRequested()
+                }
             }
 
             PlasmaComponents3.ToolButton {
@@ -232,41 +320,109 @@ PlasmaExtras.Representation {
             account: view.account
             host: view.host
             nowMs: view.nowMs
+            onSilencedClicked: key => view.configureRequested()
         }
     }
 
-    Kirigami.InlineMessage {
-        id: banner
+    // Banners pinned under the header (outside the scroll area), then the search field.
+    ColumnLayout {
+        id: topArea
         anchors {
             top: parent.top
             left: parent.left
             right: parent.right
             margins: Kirigami.Units.smallSpacing
         }
-        visible: view.bannerInfo !== null
-        type: view.bannerInfo && view.bannerInfo.type === "warning" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error
-        text: view.bannerInfo ? view.bannerInfo.text : ""
-        actions: [
-            Kirigami.Action {
-                icon.name: "view-refresh"
-                text: i18n("Retry")
-                visible: !!view.bannerInfo && view.bannerInfo.action === "retry"
-                enabled: !view.polling && view.canRefresh
-                onTriggered: view.refreshRequested()
-            },
-            Kirigami.Action {
-                icon.name: "edit-copy"
-                text: i18n("Copy %1", Labels.loginCommand(view.host))
-                visible: !!view.bannerInfo && view.bannerInfo.action === "copy_login"
-                onTriggered: clipboard.content = Labels.loginCommand(view.host)
+        spacing: Kirigami.Units.smallSpacing
+        visible: view.bannerInfo !== null || view.hiddenBannerVisible || view.markedVisible || view.searchVisible
+
+        Kirigami.InlineMessage {
+            id: banner
+            Layout.fillWidth: true
+            visible: view.bannerInfo !== null
+            type: view.bannerInfo && view.bannerInfo.type === "warning" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error
+            text: view.bannerInfo ? view.bannerInfo.text : ""
+            actions: [
+                Kirigami.Action {
+                    icon.name: "view-refresh"
+                    text: i18n("Retry")
+                    visible: !!view.bannerInfo && view.bannerInfo.action === "retry"
+                    enabled: !view.polling && view.canRefresh
+                    onTriggered: view.refreshRequested()
+                },
+                Kirigami.Action {
+                    icon.name: "edit-copy"
+                    text: i18n("Copy %1", Labels.loginCommand(view.host))
+                    visible: !!view.bannerInfo && view.bannerInfo.action === "copy_login"
+                    onTriggered: clipboard.content = Labels.loginCommand(view.host)
+                }
+            ]
+        }
+
+        // "7 hidden by filters · Clear" while the persisted filters hide items (US-024.AC-2).
+        Kirigami.InlineMessage {
+            id: hiddenBanner
+            Layout.fillWidth: true
+            visible: view.hiddenBannerVisible
+            type: Kirigami.MessageType.Information
+            text: Labels.hiddenText(view.filterView.hidden)
+            actions: [
+                Kirigami.Action {
+                    icon.name: "edit-clear-all"
+                    text: i18n("Clear")
+                    onTriggered: view.clearFilters()
+                }
+            ]
+        }
+
+        // Mark-all confirmation: "Marked 6 seen · 3 hidden by filters not affected" (US-009.AC-1).
+        Kirigami.InlineMessage {
+            id: markedMessage
+            Layout.fillWidth: true
+            visible: view.markedVisible
+            type: Kirigami.MessageType.Positive
+
+            Timer {
+                id: markedTimer
+                interval: 3000
+                onTriggered: view.markedVisible = false
             }
-        ]
+        }
+
+        PlasmaExtras.SearchField {
+            id: searchField
+            Layout.fillWidth: true
+            visible: view.searchVisible
+            placeholderText: i18n("Search items")
+            Accessible.name: i18n("Search items")
+            onTextChanged: {
+                if (text !== view.searchText)
+                    view.searchEdited(text);
+            }
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Down && view.model.count > 0) {
+                    const next = view.nextRow(-1, 1);
+                    list.forceActiveFocus();
+                    if (next >= 0) {
+                        list.currentIndex = next;
+                        list.positionViewAtIndex(next, ListView.Contain);
+                    }
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Escape) {
+                    if (text !== "")
+                        view.searchEdited("");
+                    else
+                        view.closeRequested();
+                    event.accepted = true;
+                }
+            }
+        }
     }
 
     Item {
         anchors {
-            top: banner.visible ? banner.bottom : parent.top
-            topMargin: banner.visible ? Kirigami.Units.smallSpacing : 0
+            top: topArea.visible ? topArea.bottom : parent.top
+            topMargin: topArea.visible ? Kirigami.Units.smallSpacing : 0
             left: parent.left
             right: parent.right
             bottom: parent.bottom
@@ -300,7 +456,8 @@ PlasmaExtras.Representation {
                     required property string section
                     width: ListView.view ? ListView.view.width : implicitWidth
                     sectionKey: section
-                    count: view.counts && view.counts[section] ? view.counts[section] : 0
+                    count: view.filterView.sections[section] ? view.filterView.sections[section].visible : 0
+                    total: view.filterView.sections[section] ? view.filterView.sections[section].total : 0
                     collapsed: view.isCollapsed(section)
                     onToggleRequested: key => view.toggleSection(key)
                 }
@@ -331,7 +488,16 @@ PlasmaExtras.Representation {
                         if (next >= 0) {
                             currentIndex = next;
                             positionViewAtIndex(next, ListView.Contain);
+                        } else if (step < 0 && view.focusSearch("")) {
+                            currentIndex = -1; // Up from the first row returns to the search field
                         }
+                        event.accepted = true;
+                        return;
+                    }
+                    // Typing moves focus to the search field (US-025.AC-2); Space stays "mark seen".
+                    const printable = event.text !== "" && event.text !== " " && event.text.charCodeAt(0) >= 32
+                        && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
+                    if (printable && view.focusSearch(event.text)) {
                         event.accepted = true;
                         return;
                     }
@@ -377,6 +543,20 @@ PlasmaExtras.Representation {
             iconName: "checkmark"
             text: i18n("All clear")
             explanation: i18n("Nothing needs you right now")
+        }
+
+        PlasmaExtras.PlaceholderMessage {
+            id: noMatchesMessage
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 4
+            visible: view.placeholderState === "no_matches"
+            iconName: "view-filter"
+            text: i18n("No items match your filters")
+            helpfulAction: Kirigami.Action {
+                icon.name: "edit-clear-all"
+                text: i18n("Clear filters")
+                onTriggered: view.clearFilters()
+            }
         }
 
         PlasmaExtras.PlaceholderMessage {

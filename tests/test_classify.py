@@ -4,7 +4,7 @@ import unittest
 
 from helpers import LOGIN, node, scenario
 
-from radar.classify import classify_node, fingerprint_of, facts_of, normalize
+from radar.classify import classify_node, fingerprint_of, facts_of, in_scope, node_in_scope, normalize
 from radar.settings import Settings, parse_settings
 
 S = Settings()
@@ -160,6 +160,39 @@ class FingerprintAndBots(unittest.TestCase):
         self.assertEqual([r.to_json() for r in team.reasons], [{"code": "team_review", "team": "acme/platform"}])
         self.assertEqual(team.teams, ("acme/platform",))
 
+
+
+class Scope(unittest.TestCase):
+    def test_ut045_in_scope(self):
+        """UT-045: draft, team-only and assigned-only items fall out of scope with their switch off."""
+        cases = [
+            ("draft", node(author=LOGIN, draft=True), {"includeDrafts": False}, {"includeDrafts": True}),
+            ("team-only", node(author="bob", requests=[("Team", "acme/platform")], relations=("team_requested",)),
+             {"includeTeamRequests": False}, {"includeTeamRequests": True}),
+            ("assigned-only", node("I_1", kind="issue", author="bob", assignees=[LOGIN], relations=("assigned",)),
+             {"includeAssigned": False}, {"includeAssigned": True}),
+        ]
+        for name, n, off, on in cases:
+            with self.subTest(case=name):
+                self.assertFalse(in_scope(classify_one(n, settings=parse_settings(off)), parse_settings(off)))
+                self.assertTrue(in_scope(classify_one(n, settings=parse_settings(on)), parse_settings(on)))
+        # an item with another relation stays in scope: only the switched-off relation is dropped
+        both = node("I_2", kind="issue", author=LOGIN, assignees=[LOGIN], relations=("assigned", "authored"))
+        self.assertTrue(node_in_scope(both, parse_settings({"includeAssigned": False})))
+
+    def test_excluded_repos_owner_and_repo(self):
+        """excludedRepos: `acme` drops every acme/* repo, `acme/legacy` only that repo (case-insensitive)."""
+        owner = parse_settings({"excludedRepos": ["ACME"]})
+        repo = parse_settings({"excludedRepos": ["acme/legacy"]})
+        self.assertFalse(node_in_scope(node(repo="acme/api"), owner))
+        self.assertTrue(node_in_scope(node(repo="acmeco/api"), owner))
+        self.assertFalse(node_in_scope(node(repo="acme/Legacy"), repo))
+        self.assertTrue(node_in_scope(node(repo="acme/api"), repo))
+
+    def test_invalid_exclusions_dropped(self):
+        """Entries that are not owner or owner/repo never reach the search qualifiers (US-022.EC-1)."""
+        settings = parse_settings({"excludedRepos": ["acme", "a b", "x/y/z", "acme/legacy", "-org:foo is:closed"]})
+        self.assertEqual(settings.excluded_repos, ("acme", "acme/legacy"))
 
 class Normalize(unittest.TestCase):
     def test_normalize_fixture_nodes(self):

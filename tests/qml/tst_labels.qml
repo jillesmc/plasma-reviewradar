@@ -31,6 +31,18 @@ TestCase {
         compare(Labels.summaryBody({ kind: "catch_up", counts: { needs_me: 2, changed: 3 } }), "2 need you, 3 changed");
     }
 
+    function test_filter_and_scope_texts() {
+        compare(Labels.sectionCountText(5, 5), "5");
+        compare(Labels.sectionCountText(2, 5), "2/5");
+        compare(Labels.hiddenText(7), "7 hidden by filters");
+        compare(Labels.markedAllText(6, 3), "Marked 6 seen · 3 hidden by filters not affected");
+        compare(Labels.markedAllText(1, 0), "Marked 1 seen");
+        compare(Labels.silencedParts({ out_of_scope: 4, snoozed: 2, muted: 1 }).map(p => p.text).join(" · "),
+                "4 out of scope · 2 snoozed · 1 muted");
+        compare(Labels.silencedParts({ out_of_scope: 0, snoozed: 0, muted: 1 }).map(p => p.key), ["muted"]);
+        compare(Labels.silencedParts({}), []);
+    }
+
     function test_unknown_code_is_never_empty() {
         compare(Labels.reasonText({ code: "brand_new_reason" }), "brand_new_reason");
         compare(Labels.changeText({ code: "brand_new_change" }), "brand_new_change");

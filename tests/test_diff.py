@@ -10,7 +10,7 @@ from helpers import LOGIN, node
 from radar.clock import iso, parse_iso
 from radar import schedule
 from radar.diff import Fetched, Transition, absent_ids, apply_seen, build_events, merge_poll, reconcile
-from radar.settings import Settings
+from radar.settings import Settings, scope_hash
 from radar.state import empty_state
 
 S = Settings()
@@ -279,16 +279,65 @@ class BaselineAndScope(unittest.TestCase):
         again = poll(r.state, nodes, at(5))
         self.assertEqual((again.transitions, again.events["baseline"]), ([], False))
 
-    def test_scope_widening_enters_as_baseline(self):
-        """scopeHash change: ids newly in scope enter as baseline (no transitions, not changed)."""
-        draft = node("PR_D", author=LOGIN, draft=True, checks="FAILURE")
-        r = poll(fresh(), [node("PR_1", author=LOGIN, checks="PENDING"), draft], at(0))
-        self.assertIsNone(row(r, "PR_D"))
+    def test_ut051_scope_widening_enters_as_baseline(self):
+        """UT-051: includeDrafts flips on -> 2 drafts enter as baseline (no popups, not changed); hash stored."""
+        drafts = [node("PR_D1", author=LOGIN, draft=True, checks="FAILURE"),
+                  node("PR_D2", author=LOGIN, draft=True, checks="PENDING")]
+        nodes = [node("PR_1", author=LOGIN, checks="PENDING")] + drafts
+        r = poll(fresh(), nodes, at(0))
+        self.assertIsNone(row(r, "PR_D1"))
+        self.assertEqual(r.state["scopeHash"], scope_hash(S))
         wide = Settings(include_drafts=True)
-        r = poll(r.state, [node("PR_1", author=LOGIN, checks="PENDING"), draft], at(5), settings=wide)
-        self.assertEqual(row(r, "PR_D")["changed"], False)
-        self.assertEqual(r.transitions, [])
+        r = poll(r.state, nodes, at(5), settings=wide)
+        self.assertEqual([row(r, i)["changed"] for i in ("PR_D1", "PR_D2")], [False, False])
+        self.assertEqual((r.transitions, r.events["popups"], r.events["sound"]), ([], [], None))
+        self.assertEqual(r.state["scopeHash"], scope_hash(wide))
+        again = poll(r.state, nodes, at(10), settings=wide)
+        self.assertEqual(again.transitions, [])
 
+    def test_removed_exclusion_baselines_after_cache_tick(self):
+        """A cache tick between the scope change and the next full query keeps the old scopeHash, so items
+        fetched for the first time after removing an exclusion still enter as baseline (Safety invariant 7)."""
+        narrow = Settings(excluded_repos=("acme",))
+        r = poll(fresh(), [node("PR_1", repo="octocat/x", author=LOGIN, checks="PENDING")], at(0), settings=narrow)
+        wide = Settings()
+        tick = reconcile(r.state, LOGIN, wide, at(1), False, commit_scope=False)
+        self.assertEqual(tick.state["scopeHash"], scope_hash(narrow))
+        nodes = [node("PR_1", repo="octocat/x", author=LOGIN, checks="PENDING"),
+                 node("PR_A", repo="acme/api", author="alice", requests=[("User", LOGIN)],
+                      relations=("review_requested",))]
+        r = poll(tick.state, nodes, at(5), settings=wide)
+        self.assertEqual(row(r, "PR_A")["changed"], False)
+        self.assertEqual((r.transitions, r.events["popups"], r.events["sound"]), ([], [], None))
+        self.assertEqual(r.state["scopeHash"], scope_hash(wide))
+
+    def test_act_before_poll_after_widening_stays_silent(self):
+        """An act (commit_scope=False) evaluating the widened scope first baselines the drafts too;
+        the next poll emits nothing for them."""
+        draft = node("PR_D", author=LOGIN, draft=True, checks="FAILURE")
+        r = poll(fresh(), [draft], at(0))
+        wide = Settings(include_drafts=True)
+        acted = reconcile(r.state, LOGIN, wide, at(1), False, emit=False, commit_scope=False)
+        self.assertEqual(row(acted, "PR_D")["changed"], False)
+        self.assertEqual(acted.state["scopeHash"], scope_hash(S))
+        r = poll(acted.state, [draft], at(5), settings=wide)
+        self.assertEqual((r.transitions, row(r, "PR_D")["changed"]), ([], False))
+
+    def test_ut080_out_of_scope_counted_never_notified(self):
+        """UT-080: out-of-scope items -> counts.out_of_scope equals their number; never in transitions."""
+        base = [mine(0)]
+        r = poll(fresh(), base, at(0))
+        noisy = [node("PR_T1", author="bob", requests=[("Team", "acme/platform")], relations=("team_requested",)),
+                 node("PR_T2", author="bob", requests=[("Team", "acme/platform")], relations=("team_requested",)),
+                 node("PR_D", author=LOGIN, draft=True, checks="FAILURE"),
+                 node("PR_X", repo="legacy/app", author="alice", requests=[("User", LOGIN)],
+                      relations=("review_requested",))]
+        settings = Settings(excluded_repos=("legacy",))
+        r = poll(r.state, base + noisy, at(5), settings=settings)
+        self.assertEqual(r.counts["out_of_scope"], 4)
+        self.assertEqual([v["id"] for v in r.visible], ["PR_M0"])
+        self.assertEqual((r.transitions, r.events["popups"], r.events["sound"]), ([], [], None))
+        self.assertEqual(r.counts["needs_me"] + r.counts["changed"] + r.counts["waiting"], 1)
 
 def needs(n):
     """A PR whose review is directly requested from me (needs_me / review_requested)."""

@@ -153,6 +153,41 @@ function truncatedText(entry) {
     return i18n("Showing %1 of %2 items (%3)", entry.shown, entry.total, relationText(entry.relation));
 }
 
+// ---------------------------------------------------------------- view filters and scope
+
+// Section header count: "5", or "2/5" while view filters hide some (US-023.AC-3).
+function sectionCountText(visible, total) {
+    var v = Number(visible || 0).toLocaleString(Qt.locale(), "f", 0);
+    if (total === undefined || total === null || Number(total) === Number(visible))
+        return v;
+    return i18nc("section count: visible/total", "%1/%2", v, Number(total).toLocaleString(Qt.locale(), "f", 0));
+}
+
+function hiddenText(count) {
+    return i18np("%1 hidden by filters", "%1 hidden by filters", count);
+}
+
+// Mark-all confirmation (US-009.AC-1): "Marked 6 seen · 3 hidden by filters not affected".
+function markedAllText(marked, hidden) {
+    var text = i18np("Marked %1 seen", "Marked %1 seen", marked);
+    if (hidden > 0)
+        text += " · " + i18np("%1 hidden by filters not affected", "%1 hidden by filters not affected", hidden);
+    return text;
+}
+
+// Footer silenced counts (US-022.AC-4), zero counts left out: [{key, text}].
+function silencedParts(counts) {
+    counts = counts || {};
+    var out = [];
+    if (counts.out_of_scope)
+        out.push({ key: "out_of_scope", text: i18np("%1 out of scope", "%1 out of scope", counts.out_of_scope) });
+    if (counts.snoozed)
+        out.push({ key: "snoozed", text: i18np("%1 snoozed", "%1 snoozed", counts.snoozed) });
+    if (counts.muted)
+        out.push({ key: "muted", text: i18np("%1 muted", "%1 muted", counts.muted) });
+    return out;
+}
+
 // ---------------------------------------------------------------- summaries
 
 function summaryTitle(summary) {

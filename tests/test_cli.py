@@ -431,6 +431,28 @@ class ActTests(CliTestCase):
         self.assertEqual((out["counts"]["anyChanged"], out["counts"]["changed"]), (1, 0))
 
 
+
+class ScopeTests(CliTestCase):
+    def test_it013_scope_settings(self):
+        """IT-013: team requests off + excludedRepos -> no team-only item; the query carries -repo:acme/legacy;
+        out_of_scope >= 1. An excluded repo GitHub still returns is dropped by the backend too."""
+        env = self.make_env()
+        settings = json.dumps({"includeTeamRequests": False, "excludedRepos": ["acme/legacy", "acme/web"]})
+        snap = env.run("poll", "--instance", "42", "--settings", settings)
+        team_only = {"PR_kwDOAbc401", "PR_kwDOAbc403"}
+        self.assertFalse(team_only & set(by_id(snap)))
+        self.assertFalse(any(item["repo"] == "acme/web" for item in snap["items"]))
+        self.assertGreaterEqual(snap["counts"]["out_of_scope"], 1)
+        graphql = [argv for argv in env.calls() if "graphql" in argv]
+        self.assertTrue(graphql)
+        searches = [arg for argv in graphql for arg in argv if arg.startswith(("authored=", "direct=", "team="))]
+        self.assertTrue(searches)
+        for arg in searches:
+            self.assertIn("-repo:acme/legacy", arg)
+            self.assertIn("-repo:acme/web", arg)
+        with_team = env.run("poll", "--instance", "43", "--settings", json.dumps({"includeTeamRequests": True}))
+        self.assertIn("PR_kwDOAbc401", by_id(with_team))
+
 class OperatorTests(CliTestCase):
     def test_it018_dry_run(self):
         """IT-018: poll --dry-run twice -> state dir stays empty, events empty both times."""

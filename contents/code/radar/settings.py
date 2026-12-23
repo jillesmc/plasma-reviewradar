@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 
 NOTIFICATIONS_INTERVAL_RANGE = (60, 600)
 FULL_INTERVAL_RANGE = (120, 3600)
+# excludedRepos entry: owner or owner/repo (same rule as the Scope page, US-022.EC-1).
+# Anything else is dropped, so a hand-edited entry can never inject search qualifiers.
+EXCLUSION_RE = re.compile(r"^[A-Za-z0-9-]+(/[A-Za-z0-9._-]+)?$")
 
 
 @dataclass(frozen=True)
@@ -115,6 +119,8 @@ def parse_settings(raw: dict | None) -> Settings:
             values[attr] = _as_int(value, default)
         elif kind == "list":
             values[attr] = _as_list(value)
+            if attr == "excluded_repos":
+                values[attr] = tuple(e for e in values[attr] if EXCLUSION_RE.match(e))
         else:
             values[attr] = str(value).strip() or default
     values["notifications_interval"] = _clamp(

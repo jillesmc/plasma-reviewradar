@@ -5,9 +5,10 @@ import org.kde.kirigami as Kirigami
 
 import "labels.js" as Labels
 
-// Popup footer: truncation notes, the low-budget line, freshness with the API
-// budget on hover, and the account. Errors live in the banner above the list;
-// the freshness line shows how old the cached data is.
+// Popup footer: truncation notes, the low-budget line, silenced counts
+// ("4 out of scope · 2 snoozed · 1 muted", each clickable), freshness with the
+// API budget on hover, and the account. Errors live in the banner above the
+// list; the freshness line shows how old the cached data is.
 ColumnLayout {
     id: footer
 
@@ -16,6 +17,10 @@ ColumnLayout {
     property string host: ""
     property double nowMs: Date.now()
 
+    // A silenced count was clicked: "out_of_scope", "snoozed" or "muted".
+    signal silencedClicked(string key)
+
+    readonly property var silenced: Labels.silencedParts(snapshot ? snapshot.counts : null)
     readonly property var truncated: snapshot && snapshot.truncated ? snapshot.truncated : []
     readonly property string lowBudget: snapshot ? Labels.lowBudgetText(snapshot.rate) : ""
 
@@ -41,6 +46,35 @@ ColumnLayout {
         color: Kirigami.Theme.neutralTextColor
         elide: Text.ElideRight
         textFormat: Text.PlainText
+    }
+
+    // Silenced items never show in the list; the footer discloses them (US-022.AC-4).
+    Flow {
+        Layout.fillWidth: true
+        visible: footer.silenced.length > 0
+        spacing: Kirigami.Units.smallSpacing
+
+        Repeater {
+            model: footer.silenced
+            delegate: PlasmaComponents3.Label {
+                required property var modelData
+                required property int index
+                text: (index > 0 ? "· " : "") + modelData.text
+                font: Kirigami.Theme.smallFont
+                color: silencedHover.hovered ? Kirigami.Theme.linkColor : Kirigami.Theme.disabledTextColor
+                textFormat: Text.PlainText
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData.text
+
+                HoverHandler {
+                    id: silencedHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+                TapHandler {
+                    onTapped: footer.silencedClicked(modelData.key)
+                }
+            }
+        }
     }
 
     RowLayout {

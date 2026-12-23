@@ -226,7 +226,7 @@ def snoozed_until(entry: dict, fingerprint: str, now: datetime) -> tuple[bool, s
 # reconcile + diff
 
 
-def baseline_ids(state: dict, settings: Settings, baseline: bool, widen: bool = True) -> set[str]:
+def baseline_ids(state: dict, settings: Settings, baseline: bool) -> set[str]:
     """Ids entering as baseline: all on the first success; on a scopeHash change,
     the ids that were not in scope before (no popups, no sound, not changed)."""
     items = state.get("items", {})
@@ -234,7 +234,7 @@ def baseline_ids(state: dict, settings: Settings, baseline: bool, widen: bool = 
     if baseline:
         return active
     stored = state.get("scopeHash")
-    if not widen or stored is None or stored == scope_hash(settings):
+    if stored is None or stored == scope_hash(settings):
         return set()
     return {
         i for i in active
@@ -243,16 +243,20 @@ def baseline_ids(state: dict, settings: Settings, baseline: bool, widen: bool = 
 
 
 def reconcile(state: dict, login: str, settings: Settings, now: datetime, dnd: bool,
-              baseline: bool = False, emit: bool = True, widen: bool = True,
+              baseline: bool = False, emit: bool = True, commit_scope: bool = True,
               catch_up: bool = False) -> DiffResult:
     """Classify every active entry from its persisted node and diff it.
 
-    widen=False (act verbs) leaves scope widening and scopeHash to the poll.
+    Ids newly in scope always enter as baseline, whichever path evaluates them
+    first (poll, cache tick or act), because diff persists `inScope`.
+    commit_scope=False (cache ticks and act verbs) keeps the stored scopeHash, so
+    the next full query still baselines the ids it fetches for the first time
+    after the scope change (e.g. a removed exclusion).
     catch_up=True collapses this poll's transitions into one catch_up summary.
     """
     state = copy.deepcopy(state)
     items = state.setdefault("items", {})
-    fresh = baseline_ids(state, settings, baseline, widen)
+    fresh = baseline_ids(state, settings, baseline)
     stamp = iso(now)
     for item_id in fresh:
         items[item_id]["seenAt"] = stamp
@@ -261,7 +265,7 @@ def reconcile(state: dict, login: str, settings: Settings, now: datetime, dnd: b
     classified = classify(active, login, settings, seen_at)
     result = diff(state, classified, settings, now, dnd, login=login, baseline_ids=fresh,
                   baseline=baseline, emit=emit, catch_up=catch_up)
-    if widen:
+    if commit_scope:
         result.state["scopeHash"] = scope_hash(settings)
     return result
 

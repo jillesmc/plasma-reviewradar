@@ -7,6 +7,7 @@ import org.kde.kirigami as Kirigami
 
 import "labels.js" as Labels
 import "command.js" as Command
+import "filters.js" as Filters
 
 // Review Radar root: the Ticker and the Backend source live here; the views
 // (CompactIndicator, FullView, ItemRow, SectionHeader, Footer) only render the
@@ -33,9 +34,11 @@ PlasmoidItem {
     // Ticks every 30 s so relative times and freshness stay current.
     property double nowMs: Date.now()
 
-    // Visible items in snapshot order, synced by id so the list keeps its
-    // scroll position and animates inserts/removals.
+    // Listed items (snapshot order, narrowed by the view filters), synced by id
+    // so the list keeps its scroll position and animates inserts/removals.
     property ListModel items: ListModel {}
+    // Popup text search: never persisted, cleared when the popup closes (US-025.EC-1).
+    property string searchText: ""
 
     signal pulseRequested()
 
@@ -43,7 +46,7 @@ PlasmoidItem {
     // Real data (fresh or cached), as opposed to an error with nothing behind it:
     // without it the UI never shows zero counts (truthful UI).
     readonly property bool hasData: snapshot !== null
-        && (snapshot.ok === true || items.count > 0 || !!(snapshot.error && snapshot.error.cachedAt))
+        && (snapshot.ok === true || (snapshot.items || []).length > 0 || !!(snapshot.error && snapshot.error.cachedAt))
     readonly property var counts: snapshot && snapshot.counts ? snapshot.counts
         : ({ needs_me: 0, changed: 0, anyChanged: 0, waiting: 0, snoozed: 0, muted: 0, out_of_scope: 0 })
     readonly property var error: backendError || (snapshot ? snapshot.error : null)
@@ -51,6 +54,16 @@ PlasmoidItem {
     readonly property string account: snapshot && snapshot.account ? snapshot.account : ""
     readonly property string errorLine: Labels.errorText(error, configHost)
     readonly property var collapsedSections: Command.plain(Plasmoid.configuration.collapsedSections) || []
+    // Persisted view filters (ADR-003): they narrow the popup list only, never
+    // the icon counts, notifications or sounds.
+    readonly property var viewFilters: Filters.fromConfig({
+        filterTypes: Plasmoid.configuration.filterTypes,
+        filterRelations: Plasmoid.configuration.filterRelations,
+        filterSections: Plasmoid.configuration.filterSections,
+        filterReasons: Plasmoid.configuration.filterReasons,
+        filterRepos: Plasmoid.configuration.filterRepos
+    })
+    readonly property var filterView: Filters.apply(snapshot ? snapshot.items : [], viewFilters, searchText)
     // resetAt while the primary rate limit is exhausted: refresh is disabled (US-032.AC-2).
     readonly property string refreshBlockedUntil: Command.refreshBlockedUntil(snapshot, nowMs)
 
@@ -72,7 +85,11 @@ PlasmoidItem {
     onExpandedChanged: () => {
         if (root.expanded)
             nowMs = Date.now();
+        else
+            searchText = "";
     }
+
+    onFilterViewChanged: syncItems(filterView.visible)
 
     // ------------------------------------------------------------- tooltip
 
@@ -100,7 +117,7 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: i18n("Mark all as seen")
             icon.name: "checkmark"
-            enabled: root.counts.anyChanged > 0
+            enabled: root.filterView.anyChanged > 0
             onTriggered: root.markAllSeen()
         }
     ]
@@ -141,9 +158,24 @@ PlasmoidItem {
         act("seen", [id]);
     }
 
+    // Marks every listed item seen; items hidden by the view filters or the
+    // search are passed as --except and keep their state (US-009.AC-1).
     function markAllSeen() {
-        if (counts.anyChanged > 0)
-            act("seen-all", []);
+        if (filterView.anyChanged > 0)
+            act("seen-all", filterView.hiddenIds);
+    }
+
+    function toggleFilter(group, value) {
+        const key = Filters.CONFIG_KEYS[group];
+        if (key)
+            Plasmoid.configuration[key] = Filters.toggled(viewFilters[group], value);
+    }
+
+    // Clear resets every view filter, the search included (US-024.AC-2).
+    function clearFilters() {
+        for (const group of Filters.GROUPS)
+            Plasmoid.configuration[Filters.CONFIG_KEYS[group]] = [];
+        searchText = "";
     }
 
     function toggleSection(section) {
@@ -170,8 +202,7 @@ PlasmoidItem {
         lastSeq = snap.seq;
         backendError = null;
         nowMs = Date.now();
-        snapshot = snap;
-        syncItems(snap.items || []);
+        snapshot = snap; // the list follows through filterView
         const before = prev && prev.counts ? prev.counts.needs_me || 0 : 0;
         const after = snap.counts ? snap.counts.needs_me || 0 : 0;
         const baseline = snap.events && snap.events.baseline;
@@ -319,12 +350,18 @@ PlasmoidItem {
         nowMs: root.nowMs
         expanded: root.expanded
         collapsedSections: root.collapsedSections
+        filterView: root.filterView
+        filters: root.viewFilters
+        searchText: root.searchText
         onOpenItem: item => root.openItem(item)
         onMarkSeen: id => root.markSeen(id)
         onMarkAllSeen: root.markAllSeen()
         onRefreshRequested: root.refresh(true)
         onToggleSection: section => root.toggleSection(section)
         onConfigureRequested: Plasmoid.internalAction("configure").trigger()
+        onSearchEdited: text => root.searchText = text
+        onToggleFilter: (group, value) => root.toggleFilter(group, value)
+        onClearFilters: root.clearFilters()
         onCloseRequested: root.expanded = false
     }
 }
