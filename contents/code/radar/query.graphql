@@ -1,0 +1,64 @@
+# Review Radar GraphQL document. Sent with `gh api graphql -F query=@<this file>
+# -f operationName=<Search|Lookup>`; every other field becomes a variable.
+
+query Search($authored: String!, $direct: String!, $team: String!, $reviewed: String!,
+             $issues: String!, $assigned: String!) {
+  authored: search(query: $authored, type: ISSUE, first: 50) { ...SearchPage }
+  direct: search(query: $direct, type: ISSUE, first: 50) { ...SearchPage }
+  team: search(query: $team, type: ISSUE, first: 50) { ...SearchPage }
+  reviewed: search(query: $reviewed, type: ISSUE, first: 50) { ...SearchPage }
+  issues: search(query: $issues, type: ISSUE, first: 50) { ...SearchPage }
+  assigned: search(query: $assigned, type: ISSUE, first: 50) { ...SearchPage }
+  rateLimit { cost remaining limit resetAt }
+}
+
+query Lookup($ids: [ID!]!, $login: String!) {
+  nodes(ids: $ids) {
+    __typename
+    ...PrFields
+    ...IssueFields
+    ... on PullRequest { myReviews: reviews(first: 1, author: $login) { totalCount } }
+  }
+  rateLimit { cost remaining limit resetAt }
+}
+
+fragment SearchPage on SearchResultItemConnection {
+  issueCount
+  pageInfo { hasNextPage endCursor }
+  nodes { __typename ...PrFields ...IssueFields }
+}
+
+fragment Actor on Actor { __typename login }
+
+fragment PrFields on PullRequest {
+  id number title url isDraft state updatedAt
+  repository { nameWithOwner }
+  author { ...Actor }
+  reviewDecision
+  mergeable
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  reviewRequests(first: 20) {
+    nodes {
+      requestedReviewer {
+        __typename
+        ... on User { login }
+        ... on Bot { login }
+        ... on Mannequin { login }
+        ... on Team { combinedSlug }
+      }
+    }
+  }
+  assignees(first: 20) { nodes { login } }
+  comments(last: 1) { nodes { author { ...Actor } createdAt } }
+  reviews(last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+    nodes { author { ...Actor } submittedAt createdAt }
+  }
+}
+
+fragment IssueFields on Issue {
+  id number title url state updatedAt
+  repository { nameWithOwner }
+  author { ...Actor }
+  assignees(first: 20) { nodes { login } }
+  comments(last: 1) { nodes { author { ...Actor } createdAt } }
+}

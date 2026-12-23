@@ -1,0 +1,274 @@
+"""Integration tests: `radar.py` as a subprocess against tests/fake_gh.py.
+
+Spec: _dx.md CLI and snapshot; System Architecture › Poller (two-phase); US-007–US-009, US-014, US-030, US-034.
+"""
+
+import json
+import time
+import unittest
+
+from helpers import Env
+
+LATER = "2026-12-23T18:10:00Z"   # past fullInterval (180 s): the full query is due again
+LATER2 = "2026-12-23T18:20:00Z"
+LATER3 = "2026-12-23T18:30:00Z"
+ITEM_KEYS = {"id", "kind", "repo", "number", "title", "url", "author", "isDraft", "state", "relations", "teams",
+             "status", "section", "reasons", "changed", "change", "terminal", "updatedAt"}
+TOP_KEYS = {"schema", "seq", "ok", "host", "account", "instance", "fetchedAt", "source", "notifications",
+            "nextPollAt", "rate", "dnd", "counts", "truncated", "items", "silenced", "events", "warnings", "error"}
+
+
+def by_id(snap):
+    return {item["id"]: item for item in snap["items"]}
+
+
+class CliTestCase(unittest.TestCase):
+    def make_env(self, scenario="scenario_mixed", **extra):
+        env = Env(scenario, **extra)
+        self.addCleanup(env.cleanup)
+        return env
+
+
+class PollTests(CliTestCase):
+    def test_it001_first_poll_baseline(self):
+        """IT-001: first poll -> exit 0, baseline, needs_me 2, items[0] review_requested; snapshot schema."""
+        env = self.make_env()
+        snap = env.run("poll", "--instance", "42", "--settings", "{}")
+        self.assertEqual(set(snap), TOP_KEYS)
+        self.assertEqual(snap["events"], {"baseline": True, "summary": None, "sound": None, "popups": []})
+        self.assertEqual(snap["counts"], {"needs_me": 2, "changed": 0, "anyChanged": 0, "waiting": 6, "snoozed": 0,
+                                          "muted": 0, "out_of_scope": 3})
+        self.assertEqual(snap["items"][0]["reasons"], [{"code": "review_requested"}])
+        self.assertEqual((snap["ok"], snap["source"], snap["account"], snap["instance"]), (True, "graphql", "octocat", "42"))
+        for item in snap["items"]:
+            self.assertEqual(set(item), ITEM_KEYS)
+
+    def test_it004_merged_and_deleted(self):
+        """IT-004: absent PR with lookup MERGED -> terminal in items; act seen removes it; lookup null -> gone silently."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_lifecycle", RADAR_NOW=LATER)
+        items = by_id(snap)
+        self.assertEqual((items["PR_kwDOAbc205"]["terminal"], items["PR_kwDOAbc205"]["section"]), ("MERGED", "changed"))
+        self.assertEqual(items["PR_kwDOAbc205"]["change"], {"code": "merged"})
+        self.assertNotIn("I_kwDOAbc302", items)
+        self.assertNotIn("I_kwDOAbc302", env.state_file("github.com-octocat-42.json")["items"])
+        self.assertEqual(snap["events"]["popups"], [])
+        after = env.run("act", "--instance", "42", "seen", "PR_kwDOAbc205", RADAR_NOW=LATER)
+        self.assertNotIn("PR_kwDOAbc205", by_id(after))
+
+    def test_it012_account_switch(self):
+        """IT-012: active login switches -> baseline for alice; both state files exist."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_LOGIN="alice", RADAR_NOW=LATER)
+        self.assertTrue(snap["events"]["baseline"])
+        self.assertEqual(snap["account"], "alice")
+        self.assertTrue((env.state_dir / "github.com-octocat-42.json").exists())
+        self.assertTrue((env.state_dir / "github.com-alice-42.json").exists())
+
+    def test_it014_host(self):
+        """IT-014: --host ghe.acme.io -> every gh call carries --hostname ghe.acme.io; file named by host."""
+        env = self.make_env()
+        env.run("poll", "--host", "ghe.acme.io", "--instance", "42")
+        calls = env.calls()
+        self.assertGreaterEqual(len(calls), 2)
+        for argv in calls:
+            self.assertIn("--hostname", argv)
+            self.assertEqual(argv[argv.index("--hostname") + 1], "ghe.acme.io")
+        self.assertTrue((env.state_dir / "ghe.acme.io-octocat-42.json").exists())
+
+    def test_it016_truncated(self):
+        """IT-016 (S1 part): 260 authored PRs, 50 per page -> `truncated` entry. Paging to 200 (4 pages) is S3."""
+        env = self.make_env("scenario_260_authored")
+        snap = env.run("poll", "--instance", "42")
+        self.assertEqual(snap["truncated"], [{"relation": "authored", "shown": 50, "total": 260}])
+        self.assertEqual(len([argv for argv in env.calls() if "graphql" in argv]), 1)
+
+    def test_full_interval_gate(self):
+        """Minimal gate: a tick before fullInterval elapsed serves the cache with no graphql call."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        env.log.unlink()
+        snap = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:01:00Z")
+        self.assertEqual((snap["source"], snap["notifications"]), ("cache", "skip"))
+        self.assertFalse(any("graphql" in argv for argv in env.calls()))
+        self.assertEqual(snap["events"]["popups"], [])
+        self.assertEqual(snap["nextPollAt"], "2026-12-23T18:03:00Z")
+        forced = env.run("poll", "--instance", "42", "--force", RADAR_NOW="2026-12-23T18:01:30Z")
+        self.assertEqual(forced["source"], "graphql")
+        clamped = env.run("poll", "--instance", "42", "--settings", '{"fullInterval": 30}',
+                          RADAR_NOW="2026-12-23T18:02:00Z")
+        self.assertEqual(clamped["source"], "cache")  # 30 s clamps to 120 s
+
+    def test_settings_usage_error(self):
+        """Invalid --settings JSON -> exit 2 with an argparse message."""
+        env = self.make_env()
+        env.run("poll", "--settings", "{nope", expect_code=2)
+
+    def test_crash_exit_1(self):
+        """Fake `crash` (structurally broken GitHub data) -> uncaught crash, exit 1, traceback on stderr."""
+        env = self.make_env("crash")
+        env.run("poll", "--instance", "42", expect_code=1)
+
+    def test_error_snapshot_keeps_cache(self):
+        """Error snapshot (exit 0): offline after a good poll keeps cached items and counts."""
+        env = self.make_env()
+        good = env.run("poll", "--instance", "42")
+        bad = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="offline", RADAR_NOW=LATER)
+        self.assertEqual((bad["ok"], bad["error"]["code"]), (False, "offline"))
+        self.assertEqual(bad["items"], good["items"])
+        self.assertEqual(bad["counts"], good["counts"])
+        self.assertEqual(bad["error"]["cachedAt"], good["fetchedAt"])
+        missing = env.run("poll", "--instance", "42", RADAR_GH="/nonexistent", RADAR_NOW=LATER2)
+        self.assertEqual(missing["error"]["code"], "gh_missing")
+        self.assertEqual(missing["items"], good["items"])
+        self.assertGreater(missing["seq"], bad["seq"])
+
+
+class ActTests(CliTestCase):
+    def changed_env(self):
+        """Baseline on step1, then step2: PR_kwDOAbc123 is new, PR_kwDOAbc203 changed (checks)."""
+        env = self.make_env("scenario_step1")
+        env.run("poll", "--instance", "42")
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_step2", RADAR_NOW=LATER)
+        return env, snap
+
+    def test_it006_act_seen(self):
+        """IT-006: act seen -> item not changed; state seenFingerprint == fingerprint."""
+        env, snap = self.changed_env()
+        self.assertTrue(by_id(snap)["PR_kwDOAbc203"]["changed"])
+        out = env.run("act", "--instance", "42", "seen", "PR_kwDOAbc777", "PR_kwDOAbc203", RADAR_NOW=LATER)
+        self.assertEqual((out["source"], out["events"]["popups"]), ("cache", []))
+        self.assertFalse(by_id(out)["PR_kwDOAbc777"]["changed"])
+        self.assertFalse(by_id(out)["PR_kwDOAbc203"]["changed"])
+        entry = env.state_file("github.com-octocat-42.json")["items"]["PR_kwDOAbc777"]
+        self.assertEqual(entry["seenFingerprint"], entry["fingerprint"])
+        unknown = env.run("act", "--instance", "42", "seen", "NOPE", RADAR_NOW=LATER)
+        self.assertEqual(unknown["warnings"], ["unknown_item"])
+
+    def test_it007_seen_all_except(self):
+        """IT-007: seen-all --except PR_kwDOAbc123 -> only that item keeps changed."""
+        env, snap = self.changed_env()
+        self.assertEqual(snap["counts"]["anyChanged"], 2)
+        out = env.run("act", "--instance", "42", "seen-all", "--except", "PR_kwDOAbc123", RADAR_NOW=LATER)
+        changed = [item["id"] for item in out["items"] if item["changed"]]
+        self.assertEqual(changed, ["PR_kwDOAbc123"])
+        self.assertEqual((out["counts"]["anyChanged"], out["counts"]["changed"]), (1, 0))
+
+
+class OperatorTests(CliTestCase):
+    def test_it018_dry_run(self):
+        """IT-018: poll --dry-run twice -> state dir stays empty, events empty both times."""
+        env = self.make_env()
+        empty = {"baseline": False, "summary": None, "sound": None, "popups": []}
+        for _ in range(2):
+            snap = env.run("poll", "--dry-run", "--instance", "42")
+            self.assertEqual(snap["events"], empty)
+            self.assertEqual(snap["counts"]["needs_me"], 2)
+        self.assertFalse(env.state_dir.exists() and any(env.state_dir.iterdir()))
+
+    def test_it019_state(self):
+        """IT-019: state after one poll -> schema 1 and an items key per tracked id."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        state = env.run("state", "--instance", "42")
+        self.assertEqual(state["schema"], 1)
+        self.assertEqual(len(state["items"]), 11)
+        self.assertEqual(state["items"]["PR_kwDOAbc777"]["reasons"], [{"code": "ci_failing"}])
+
+    def test_it020_reset(self):
+        """IT-020: act reset -> ok + key, file removed, next poll is a baseline."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        out = env.run("act", "--instance", "42", "reset")
+        self.assertEqual(out, {"schema": 1, "ok": True, "reset": "github.com-octocat-42"})
+        self.assertFalse((env.state_dir / "github.com-octocat-42.json").exists())
+        snap = env.run("poll", "--instance", "42", RADAR_NOW=LATER)
+        self.assertTrue(snap["events"]["baseline"])
+
+    def test_state_without_any_poll(self):
+        """state with no state file -> {"schema": 1, "items": {}}."""
+        env = self.make_env()
+        self.assertEqual(env.run("state", "--instance", "42"), {"schema": 1, "items": {}})
+
+
+class ConcurrencyTests(CliTestCase):
+    def test_it021_concurrent_polls(self):
+        """IT-021: 3 concurrent polls -> all exit 0, state parses, distinct seq, exactly one needs-me popup."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        procs = [env.popen("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=LATER)
+                 for _ in range(3)]
+        snaps = []
+        for proc in procs:
+            out, err = proc.communicate(timeout=60)
+            self.assertEqual(proc.returncode, 0, err)
+            snaps.append(json.loads(out))
+        env.state_file("github.com-octocat-42.json")
+        self.assertEqual(len({s["seq"] for s in snaps}), 3)
+        popups = [p for s in snaps for p in s["events"]["popups"] if p["transition"] == "entered_needs_me"]
+        self.assertEqual(len(popups), 1)
+        self.assertEqual(popups[0]["itemId"], "PR_kwDOAbc204")
+        self.assertEqual(popups[0]["reason"], {"code": "review_requested"})
+
+    def test_it022_seen_during_slow_poll(self):
+        """IT-022: act seen during a slow poll returns < 1 s; the poll keeps the acknowledgement."""
+        env, _ = ActTests.changed_env(self)
+        proc = env.popen("poll", "--instance", "42", RADAR_FAKE_SCENARIO="slow", RADAR_FAKE_BASE="scenario_step2",
+                         RADAR_FAKE_DELAY="3", RADAR_NOW=LATER2)
+        time.sleep(1.0)
+        started = time.monotonic()
+        out = env.run("act", "--instance", "42", "seen", "PR_kwDOAbc203", RADAR_NOW=LATER2)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertFalse(by_id(out)["PR_kwDOAbc203"]["changed"])
+        stdout, stderr = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, stderr)
+        snap = json.loads(stdout)
+        self.assertEqual(snap["source"], "graphql")
+        self.assertFalse(by_id(snap)["PR_kwDOAbc203"]["changed"])
+        self.assertGreater(snap["seq"], out["seq"])
+        entry = env.state_file("github.com-octocat-42.json")["items"]["PR_kwDOAbc203"]
+        self.assertEqual(entry["seenAt"], LATER2)
+        self.assertEqual(entry["seenFingerprint"], entry["fingerprint"])
+
+    def test_it024_item_shape_stable(self):
+        """IT-024: graphql, cache and act snapshots carry identical item objects (apart from seen-derived fields)."""
+        env, graphql_snap = ActTests.changed_env(self)
+        cache_snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_step2",
+                             RADAR_NOW="2026-12-23T18:11:00Z")
+        self.assertEqual(cache_snap["source"], "cache")
+        act_snap = env.run("act", "--instance", "42", "seen", "PR_kwDOAbc203", RADAR_NOW="2026-12-23T18:11:00Z")
+        seen_fields = {"changed", "change", "section"}
+        for other in (cache_snap, act_snap):
+            for item_id, item in by_id(graphql_snap).items():
+                peer = by_id(other)[item_id]
+                if item_id == "PR_kwDOAbc203" and other is act_snap:
+                    peer = {k: v for k, v in peer.items() if k not in seen_fields}
+                    item = {k: v for k, v in item.items() if k not in seen_fields}
+                self.assertEqual(peer, item, item_id)
+
+    def test_it025_instances_independent(self):
+        """IT-025: two instances with different settings alternate 4 times; each notifies its own transitions once."""
+        env = self.make_env("scenario_step1")
+        settings = {"1": "{}", "2": '{"includeTeamRequests": true}'}
+        times = ["2026-12-23T18:00:00Z", LATER, LATER2, LATER3]
+        scenarios = ["scenario_step1", "scenario_step2", "scenario_step2", "scenario_step2"]
+        popups = {"1": [], "2": []}
+        for now, scenario in zip(times, scenarios):
+            for instance in ("1", "2"):
+                snap = env.run("poll", "--instance", instance, "--settings", settings[instance],
+                               RADAR_FAKE_SCENARIO=scenario, RADAR_NOW=now)
+                popups[instance].append([p["itemId"] for p in snap["events"]["popups"]])
+        self.assertTrue((env.state_dir / "github.com-octocat-1.json").exists())
+        self.assertTrue((env.state_dir / "github.com-octocat-2.json").exists())
+        for instance in ("1", "2"):
+            self.assertEqual(popups[instance], [[], ["PR_kwDOAbc123"], [], []], instance)
+        # marking seen in one instance does not affect the other
+        env.run("act", "--instance", "1", "seen", "PR_kwDOAbc123", RADAR_NOW=LATER3)
+        other = env.run("act", "--instance", "2", "seen", "NOPE", RADAR_NOW=LATER3)
+        self.assertTrue(by_id(other)["PR_kwDOAbc123"]["changed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

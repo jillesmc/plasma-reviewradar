@@ -1,0 +1,22 @@
+{
+ "login": "octocat",
+ "nodes": {},
+ "notifications": {
+  "etag": "W/\"abc\"",
+  "threads": []
+ },
+ "rateLimit": {
+  "cost": 14,
+  "limit": 5000,
+  "remaining": 4876,
+  "resetAt": "2026-12-23T18:40:00Z"
+ },
+ "search": {
+  "assigned": [],
+  "authored": [],
+  "direct": [],
+  "issues": [],
+  "reviewed": [],
+  "team": []
+ }
+}
