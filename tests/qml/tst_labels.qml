@@ -53,6 +53,19 @@ TestCase {
         compare(Labels.silencedParts({}), []);
     }
 
+    function test_snoozed_entry_text() {
+        const now = new Date(2026, 11, 23, 14, 0).getTime();
+        const later = new Date(2026, 11, 23, 15, 0).toISOString();
+        const tomorrow = new Date(2026, 11, 24, 9, 0).toISOString();
+        const entry = { id: "I_1", repo: "acme/web", number: 310, title: "Flaky login test" };
+        compare(Labels.snoozedEntryText(Object.assign({ until: later }, entry), now),
+                "acme/web#310 · Flaky login test · until " + Labels.formatTime(later));
+        compare(Labels.snoozedEntryText(Object.assign({ until: tomorrow }, entry), now),
+                "acme/web#310 · Flaky login test · until " + Labels.formatDateTime(tomorrow));
+        compare(Labels.snoozedEntryText(Object.assign({ until: null }, entry), now),
+                "acme/web#310 · Flaky login test · until it changes");
+    }
+
     function test_unknown_code_is_never_empty() {
         compare(Labels.reasonText({ code: "brand_new_reason" }), "brand_new_reason");
         compare(Labels.changeText({ code: "brand_new_change" }), "brand_new_change");

@@ -26,6 +26,7 @@ SECTION_ORDER = ("needs_me", "changed", "waiting")
 TRANSITION_CLASS = {"entered_needs_me": "needs_me", "became_changed": "changed", "entered_waiting": "waiting"}
 CLASS_PRIORITY = ("needs_me", "changed", "waiting")
 COALESCE_OVER = 3             # more popups than this in one poll collapse into one summary
+CHANGED_MARK = "changed"      # notified marker held while `changed` is true, whatever the status
 CHECK_LABELS = {"SUCCESS": "passing", "FAILURE": "failing", "ERROR": "failing", "PENDING": "running",
                 "EXPECTED": "running", "": "none"}
 
@@ -75,11 +76,15 @@ def new_entry() -> dict:
 # merge (phase 3, GitHub-derived fields only)
 
 
-def absent_ids(state: dict, present: set, truncated: list) -> list[str]:
+def absent_ids(state: dict, present: set, truncated: list, settings: Settings) -> list[str]:
     """Tracked ids missing from search that need a node lookup.
 
     Terminal and orphaned entries are not looked up again, and absence is
-    ignored for relations reported as truncated.
+    ignored for relations reported as truncated. Entries out of scope under the
+    current settings (an excluded repo, a dropped relation, a hidden draft) are
+    skipped too: the search leaves them out on purpose and they are silenced
+    anyway, so a lookup would cost one more request on every full poll until
+    retention prunes them.
     """
     cut = {t["relation"] for t in truncated}
     out = []
@@ -88,6 +93,8 @@ def absent_ids(state: dict, present: set, truncated: list) -> list[str]:
         if item_id in present or not node or entry.get("terminal") or entry.get("orphanSince"):
             continue
         if cut & set(node.get("relations") or []):
+            continue
+        if not node_in_scope(node, settings):
             continue
         out.append(item_id)
     return sorted(out)
@@ -201,8 +208,12 @@ def describe_change(seen: dict | None, facts: dict, login: str) -> dict:
         after = set(filter(None, (facts.get("reviewRequests") or "").split(",")))
         if after - before:
             return {"code": "rerequested"}
+    # My own comment or review is never news: name the latest one by someone else,
+    # and fall back to "updated" when only my own activity moved (new_comment rule:
+    # "a human other than me").
+    me = (login or "").lower()
     activity = [(k, c) for k, c in (("lastReview", "review"), ("lastComment", "comment"))
-                if moved(k) and facts.get(k)]
+                if moved(k) and facts.get(k) and (not me or facts[k].rsplit("@", 1)[0].lower() != me)]
     if activity:
         key, code = max(activity, key=lambda kc: facts[kc[0]].rsplit("@", 1)[-1])
         who = facts[key].rsplit("@", 1)[0]
@@ -322,8 +333,10 @@ def _holding_keys(item: Item, changed: bool, terminal: str | None) -> list[str]:
     keys = []
     if item.status == "needs_me" and not terminal:
         keys += [f"entered_needs_me:{r.code}" for r in item.reasons]
-    if changed and (item.status != "needs_me" or terminal):
-        keys.append("became_changed")
+    if changed:
+        keys.append(CHANGED_MARK)
+        if item.status != "needs_me" or terminal:
+            keys.append("became_changed")
     if item.status == "waiting" and not terminal:
         keys.append("entered_waiting")
     return keys
@@ -425,6 +438,10 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             notified = set(entry.get("notified") or [])
             if emit and not fresh and not baseline:
                 new_keys = [k for k in holding if k not in notified]
+                if CHANGED_MARK in notified and not terminal:
+                    # `changed` was already true (e.g. while needs-me): no false->true edge,
+                    # so needs-me -> waiting is entered_waiting, not became_changed.
+                    new_keys = [k for k in new_keys if k != "became_changed"]
                 transitions.extend(_pick_transition(item, new_keys, change)[:1])
             if ended is None or settle:  # keep an unsettled return announceable by the next poll
                 entry["notified"] = sorted(holding)

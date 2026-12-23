@@ -211,6 +211,20 @@ function silencedParts(counts) {
     return out;
 }
 
+// One entry of the footer's snoozed list (silenced.snoozed from the snapshot):
+// "acme/web#310 · Flaky login test · until 22:00". A snooze ending on another
+// day shows its date too; an until-change snooze has no instant.
+function snoozedEntryText(entry, nowMs) {
+    entry = entry || {};
+    var ref = (entry.repo || "") + "#" + (entry.number || "");
+    var title = entry.title || "";
+    var d = _date(entry.until);
+    if (!d)
+        return i18nc("snoozed list entry: owner/repo#number, title", "%1 · %2 · until it changes", ref, title);
+    var when = _sameDay(d, new Date(nowMs)) ? formatTime(entry.until) : formatDateTime(entry.until);
+    return i18nc("snoozed list entry: owner/repo#number, title, end time", "%1 · %2 · until %3", ref, title, when);
+}
+
 // ---------------------------------------------------------------- summaries
 
 function summaryTitle(summary) {

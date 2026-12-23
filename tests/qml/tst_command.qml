@@ -165,6 +165,16 @@ TestCase {
         compare(Command.isDue(null, now, false), true);
     }
 
+    function test_is_due_sub_second_boundary() {
+        // R1-003: the backend read 18:00:01 for a tick at 18:00:00.900, so nextPollAt is 18:01:01Z;
+        // the next tick at 18:01:00.900 is due (not skipped until 18:02:00.900).
+        const tick = Date.UTC(2026, 11, 23, 18, 1, 0, 900);
+        compare(Command.isDue("2026-12-23T18:01:01Z", tick, false), true);
+        compare(Command.isDue("2026-12-23T18:01:01Z", Date.UTC(2026, 11, 23, 18, 1, 0, 0), false), true);
+        compare(Command.isDue("2026-12-23T18:01:01Z", Date.UTC(2026, 11, 23, 18, 0, 59, 999), false), false);
+        compare(Command.isDue("2026-12-23T18:01:01Z", Date.UTC(2026, 11, 23, 18, 0, 0, 900), false), false);
+    }
+
     function test_parse_result() {
         compare(Command.parseResult({ "exit code": 0, "stdout": "{\"seq\": 3}", "stderr": "" }).snapshot.seq, 3);
         compare(Command.parseResult({ "exit code": 1, "stdout": "", "stderr": "Traceback" }).error.code, "backend_crashed");

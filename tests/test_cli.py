@@ -303,7 +303,7 @@ class NotificationTests(CliTestCase):
         self.assertEqual((snap["events"]["sound"], snap["events"]["summary"]), ("needs_me", None))
         self.assertEqual(snap["warnings"], [])
         self.assertEqual(env.state_file(self.STATE)["items"][snap["events"]["popups"][0]["itemId"]]["notified"],
-                         ["entered_needs_me:review_requested"])
+                         ["changed", "entered_needs_me:review_requested"])  # + the changed marker (R1-001)
         again = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=LATER2)
         self.assertEqual((again["source"], again["events"]["popups"], again["events"]["sound"]), ("graphql", [], None))
 
@@ -389,6 +389,33 @@ class NotificationTests(CliTestCase):
         snap = short.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest",
                          RADAR_NOW="2026-12-23T18:06:00Z")
         self.assertEqual((snap["events"]["summary"], len(snap["events"]["popups"])), (None, 1))
+
+    def test_pending_catch_up_defers_cache_tick_transitions(self):
+        """Catch-up pending after resume and the full query fails (network drops after the notifications
+        check), then a notifications-only tick inside the 60 s retry gap sees a snooze end -> nothing is
+        announced yet; the next full query sends the one catch_up summary with it."""
+        env = self.make_env()
+        settings = json.dumps({"notifyChanged": True})
+        first = env.run("poll", "--instance", "42", "--settings", settings)
+        target = first["items"][0]["id"]
+        env.run("act", "--instance", "42", "snooze", target, "--for", "1h")
+        offline = env.run("poll", "--instance", "42", "--settings", settings,
+                          RADAR_FAKE_SCENARIO="graphql_offline", RADAR_NOW="2026-12-23T19:00:00Z")
+        self.assertFalse(offline["ok"])
+        self.assertTrue(env.state_file(self.STATE)["catchUpPending"])
+        cached = env.run("poll", "--instance", "42", "--settings", settings, RADAR_NOW="2026-12-23T19:00:59Z")
+        self.assertEqual((cached["source"], cached["notifications"]), ("cache", "304"))
+        self.assertEqual(cached["events"], {"baseline": False, "summary": None, "sound": None, "popups": []})
+        self.assertEqual(by_id(cached)[target]["change"], {"code": "snooze_ended"})
+        self.assertTrue(env.state_file(self.STATE)["catchUpPending"])
+        snap = env.run("poll", "--instance", "42", "--settings", settings, RADAR_FAKE_SCENARIO="scenario_rerequest",
+                       RADAR_NOW="2026-12-23T19:02:00Z")
+        self.assertEqual(snap["source"], "graphql")
+        self.assertEqual(snap["events"]["summary"]["kind"], "catch_up")
+        self.assertEqual(sum(snap["events"]["summary"]["counts"].values()), 2)  # the re-request + the return
+        self.assertIn(target, snap["events"]["summary"]["itemIds"])
+        self.assertEqual((snap["events"]["popups"], snap["events"]["sound"]), ([], "needs_me"))
+        self.assertFalse(env.state_file(self.STATE)["catchUpPending"])
 
     def test_missing_sound_file_warns(self):
         """US-018.EC-1: the chosen class's custom file is missing -> warning sound_file_missing (QML plays the default)."""

@@ -122,12 +122,20 @@ function shouldApply(lastSeq, snapshotSeq) {
     return snapshotSeq > lastSeq;
 }
 
-// A tick polls only when the snapshot's nextPollAt has passed, unless forced.
+// The backend stamps nextPollAt in whole seconds, read some 100 ms after the
+// tick started, and accepts interval work up to SLACK_S = 1 s early
+// (schedule.py). A tick less than 1 s before nextPollAt is therefore due;
+// without this slack it would wait for the next tick, a whole interval later.
+// More slack would only start backend runs that find nothing due yet.
+var DUE_SLACK_MS = 1000;
+
+// A tick polls only when the snapshot's nextPollAt has passed (within
+// DUE_SLACK_MS), unless forced.
 function isDue(nextPollAt, nowMs, force) {
     if (force || !nextPollAt)
         return true;
     var due = Date.parse(nextPollAt);
-    return isNaN(due) || due <= nowMs;
+    return isNaN(due) || due <= nowMs + DUE_SLACK_MS;
 }
 
 // Result of one executable-engine run → {snapshot} or {error} (backend_crashed).

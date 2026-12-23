@@ -130,7 +130,7 @@ def fetch(host: str, login: str, settings: Settings, state: dict, deadline: gh.D
 
     cut = list(truncated.values())
     lookups: dict = {}
-    missing = absent_ids(state, set(nodes), cut)
+    missing = absent_ids(state, set(nodes), cut, settings)
     if missing:
         found, lookup_rate = gh.nodes(host, missing, login, deadline)
         lookups = {i: (normalize(n) if n else None) for i, n in found.items()}
@@ -239,19 +239,22 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
         idle = plan.blocked is None and not (plan.check_notifications or plan.run_full)
         if plan.blocked or idle:
             # blocked: no GitHub call inside an exhausted window or a secondary-limit wait (invariant 8)
-            result = reconcile(state, login, settings, now, dnd_on, emit=idle and not dry_run,
-                               commit_scope=False, catch_up=bool(state.get("catchUpPending")))
-            saved = result.state if idle else state
+            # A pending catch-up defers every announcement to the next successful full query, so
+            # its transitions (e.g. a snooze that ended meanwhile) join that one catch_up summary.
+            announce = idle and not state.get("catchUpPending")
+            result = reconcile(state, login, settings, now, dnd_on, emit=announce and not dry_run,
+                               commit_scope=False)
+            saved = result.state if announce else state
             schedule.record_tick_end(saved, now, settings)  # idle or a self-imposed wait: never a gap
             if not dry_run:
                 store.save(saved)
                 write_pointer(host, instance, login, seq, store.dir)
             error = None if idle else _error(plan.blocked, "", saved, clock.iso(plan.retry_at))
             snap = build_snapshot(seq=seq, state=saved, result=result, source="cache",
-                                  notifications=_notif_label(saved), events=result.events if idle else None,
+                                  notifications=_notif_label(saved), events=result.events if announce else None,
                                   warnings=store.warnings, error=error, **common)
             _log(source="cache", notif=snap["notifications"], cost=0, remaining=saved["rate"].get("remaining"),
-                 items=len(snap["items"]), transitions=len(result.transitions) if idle else 0, ms=elapsed(),
+                 items=len(snap["items"]), transitions=len(result.transitions) if announce else 0, ms=elapsed(),
                  **({"error": plan.blocked} if plan.blocked else {}))
             return snap
         if not dry_run:
@@ -286,9 +289,10 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
                 schedule.record_tick_end(saved, now, settings)
             error = _error(failure.code, failure.detail, saved, _retry_at(failure.code, saved, now, settings))
         elif fetched is None:  # notifications only: 304, or 200 without activity after the last full run
-            result = reconcile(fresh, login, settings, now, dnd_on, emit=not dry_run,
-                               commit_scope=False, catch_up=bool(fresh.get("catchUpPending")))
-            saved = result.state
+            announce = not fresh.get("catchUpPending")  # else deferred to the catch-up poll, as above
+            result = reconcile(fresh, login, settings, now, dnd_on, emit=announce and not dry_run,
+                               commit_scope=False)
+            saved = result.state if announce else fresh
             schedule.record_tick_end(saved, now, settings)
         else:
             baseline = fresh.get("full", {}).get("lastSuccessAt") is None

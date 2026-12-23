@@ -5,7 +5,7 @@ Environment:
   RADAR_FAKE_SCENARIO  fixture set (scenario_mixed, scenario_rerequest, scenario_step1,
                        scenario_step2, scenario_lifecycle, scenario_long_text,
                        scenario_120_needs, scenario_260_authored, scenario_empty) or a failure mode:
-                       offline, unauth, secondary, rate_exhausted, slow, crash
+                       offline, unauth, secondary, rate_exhausted, slow, crash, graphql_offline
   RADAR_FAKE_BASE      scenario served by `slow` after its delay (default scenario_mixed)
   RADAR_FAKE_DELAY     seconds `slow` sleeps before answering API calls (default 10)
   RADAR_FAKE_LOGIN     overrides the active login (account switch)
@@ -19,7 +19,9 @@ It answers:
 Scenario `notifications` block: {etag, threads, status?}; status 403/404 answers
 "Not Found" (token without the notifications scope). Failure modes: `secondary`
 answers every API call with 403 + Retry-After 90; `rate_exhausted` answers
-GraphQL with RATE_LIMITED (+ X-RateLimit-Reset) while notifications still work.
+GraphQL with RATE_LIMITED (+ X-RateLimit-Reset) while notifications still work;
+`graphql_offline` answers notifications normally and GraphQL with a connection
+error (the network drops between the two calls of one tick).
 """
 
 import json
@@ -33,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "contents" / "code"
 from radar.gh import BASE_QUERIES  # noqa: E402  (maps a Page query back to its alias)
 
 FIXTURES = Path(__file__).with_name("fixtures")
-FAILURE_MODES = {"offline", "unauth", "secondary", "rate_exhausted", "slow", "crash"}
+FAILURE_MODES = {"offline", "unauth", "secondary", "rate_exhausted", "slow", "crash", "graphql_offline"}
 PAGE_SIZE = 50  # matches `first: 50` in query.graphql
 HEAD_200 = "HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
 
@@ -83,7 +85,7 @@ def auth_status(argv, data, mode):
 
 
 def api_failure(mode, is_graphql):
-    if mode == "offline":
+    if mode == "offline" or (mode == "graphql_offline" and is_graphql):
         respond("", "error connecting to api.github.com\ndial tcp: lookup api.github.com: no such host\n", 1)
     if mode == "secondary":
         body = json.dumps({"message": "You have exceeded a secondary rate limit. Please wait a few minutes "

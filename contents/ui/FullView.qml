@@ -346,6 +346,10 @@ PlasmaExtras.Representation {
             account: view.account
             host: view.host
             nowMs: view.nowMs
+            // "out_of_scope" and "muted": Plasma's applet config dialog always opens on
+            // its first page and offers applets no way to pick another one, so these
+            // open the settings dialog; the Scope and Muted pages are in its sidebar.
+            // The "snoozed" count opens its own list inside Footer.
             onSilencedClicked: key => view.configureRequested()
         }
     }

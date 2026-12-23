@@ -50,10 +50,10 @@ A KDE Plasma 6 widget. It follows your system theme, colors, fonts, icons and lo
   `gh pr checkout <n> -R owner/repo`.
 - **Light on the API rate limit.** Every 60 s it asks GitHub's notifications
   endpoint whether anything happened, which costs nothing when nothing did.
-  One GraphQL query (about 14 points) refreshes everything every 3 minutes, or
+  One GraphQL query (about 21 points) refreshes everything every 3 minutes, or
   sooner when there is activity, but never more often than once a minute. At
-  the defaults that is about 280 of your 5 000 points per hour. It backs off
-  when the budget runs low or GitHub asks it to slow down.
+  the defaults that is about 420 of your 5 000 points per hour (≈ 8%). It backs
+  off when the budget runs low or GitHub asks it to slow down.
 - **Read-only and private.** It never writes to GitHub. It talks to GitHub only
   through your `gh` CLI. It stores no token, and item state stays in
   `~/.local/state/reviewradar/`.

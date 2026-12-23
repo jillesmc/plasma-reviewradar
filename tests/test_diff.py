@@ -11,7 +11,7 @@ from helpers import LOGIN, node
 from radar.clock import iso, parse_iso
 from radar import schedule
 from radar.diff import (Fetched, Transition, absent_ids, apply_mute, apply_seen, apply_snooze, build_events,
-                        merge_poll, reconcile, tomorrow_morning)
+                        describe_change, merge_poll, reconcile, tomorrow_morning)
 from radar.settings import Settings, scope_hash
 from radar.state import empty_state
 
@@ -245,10 +245,24 @@ class SeenAndLifecycle(unittest.TestCase):
         """UT-101: relation authored truncated -> its absent items are not looked up or removed."""
         r = poll(fresh(), [node("PR_A", author=LOGIN), node("PR_R", author="bob", relations=("reviewed",))], at(0))
         truncated = [{"relation": "authored", "shown": 200, "total": 260}]
-        self.assertEqual(absent_ids(r.state, set(), truncated), ["PR_R"])
+        self.assertEqual(absent_ids(r.state, set(), truncated, S), ["PR_R"])
         r = poll(r.state, [], at(5), truncated=truncated, lookups={"PR_R": None})
         self.assertIn("PR_A", r.state["items"])
         self.assertIsNotNone(row(r, "PR_A"))
+
+    def test_out_of_scope_items_not_looked_up(self):
+        """R1-002: an item from a newly excluded repo leaves search on purpose -> no node lookup on any
+        full poll (it is silenced anyway); in-scope absences are still looked up (Safety Invariant 10)."""
+        legacy = node("PR_L", repo="acme/legacy", author=LOGIN)
+        api = node("PR_A", repo="acme/api", author=LOGIN)
+        draft = node("PR_D", author=LOGIN, draft=True)
+        r = poll(fresh(), [legacy, api, draft], at(0))
+        excluded = Settings(excluded_repos=("acme/legacy",))  # drafts hidden by default
+        self.assertEqual(absent_ids(r.state, set(), [], excluded), ["PR_A"])
+        r = poll(r.state, [], at(5), settings=excluded, lookups={"PR_A": api})
+        self.assertEqual(absent_ids(r.state, set(), [], excluded), ["PR_A"])
+        widened = Settings(include_drafts=True)
+        self.assertEqual(absent_ids(r.state, set(), [], widened), ["PR_A", "PR_D", "PR_L"])
 
     def test_ut104_merge_keeps_user_fields(self):
         """UT-104: merge_poll keeps seen/snooze written by act between phases; takes node and rate from fetch."""
@@ -439,6 +453,51 @@ class Notifications(unittest.TestCase):
         r = poll(r.state, [pr("FAILURE")], at(15))
         self.assertEqual(r.events["popups"], [{"itemId": "PR_1", "transition": "entered_needs_me",
                                                "reason": {"code": "ci_failing"}}])
+
+    def test_needs_me_to_waiting_while_changed_is_entered_waiting(self):
+        """R1-001: my PR's CI fails (needs me, changed, not opened), I push a fix and CI runs again ->
+        needs-me -> waiting is entered_waiting (waiting sound off by default), never became_changed."""
+        pr = lambda checks: node(author=LOGIN, checks=checks, decision="REVIEW_REQUIRED",  # noqa: E731
+                                 requests=[("User", "bob")])
+        r = poll(fresh(), [pr("SUCCESS")], at(0))
+        r = poll(r.state, [pr("FAILURE")], at(5))
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("entered_needs_me", "ci_failing")])
+        r = poll(r.state, [pr("PENDING")], at(10))
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("entered_waiting", "awaiting_review")])
+        self.assertEqual((r.events["sound"], r.events["popups"]), (None, []))
+        self.assertEqual((row(r, "PR_1")["section"], row(r, "PR_1")["change"]),
+                         ("changed", {"code": "checks", "from": "passing", "to": "running"}))
+        again = poll(r.state, [pr("PENDING")], at(15))
+        self.assertEqual(again.transitions, [])
+        # seen, then a real false -> true while waiting is became_changed again
+        seen, _ = act_seen(again.state, ["PR_1"], at(16))
+        r = poll(seen.state, [pr("SUCCESS")], at(20))
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("became_changed", "checks")])
+        self.assertEqual(r.events["sound"], "changed")
+
+    def test_my_own_reply_is_not_announced(self):
+        """R1-001: alice comments on a PR I reviewed (needs me); I reply on github.com without opening it
+        from the widget -> entered_waiting, no sound, and the summary never credits my own login."""
+        kw = dict(author="alice", relations=("reviewed",), checks="SUCCESS")
+        r = poll(fresh(), [node("PR_2", **kw)], at(0))
+        r = poll(r.state, [node("PR_2", comment=("alice", "2026-12-23T18:05:00Z"), **kw)], at(5))
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("entered_needs_me", "new_comment")])
+        r = poll(r.state, [node("PR_2", comment=(LOGIN, "2026-12-23T18:15:00Z"), **kw)], at(20),
+                 settings=ALL_SOUNDS)
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("entered_waiting", "awaiting_author")])
+        self.assertNotIn("became_changed", [t.kind for t in r.transitions])
+        self.assertEqual(row(r, "PR_2")["change"], {"code": "updated"})
+        self.assertNotEqual(r.events["sound"], "changed")
+
+    def test_change_summary_skips_my_own_activity(self):
+        """R1-001: describe_change names the latest comment/review by someone other than me."""
+        seen = {"lastComment": "", "lastReview": ""}
+        mine_only = {"lastComment": f"{LOGIN.upper()}@2026-12-23T18:10:00Z", "lastReview": ""}
+        self.assertEqual(describe_change(seen, mine_only, LOGIN), {"code": "updated"})
+        both = {"lastComment": f"{LOGIN}@2026-12-23T18:10:00Z", "lastReview": "alice@2026-12-23T18:05:00Z"}
+        self.assertEqual(describe_change(seen, both, LOGIN), {"code": "review", "login": "alice"})
+        other = {"lastComment": "bob@2026-12-23T18:10:00Z", "lastReview": ""}
+        self.assertEqual(describe_change(seen, other, LOGIN), {"code": "comment", "login": "bob"})
 
     def test_ut036_one_sound_by_priority(self):
         """UT-036: one sound per poll, needs_me > changed > waiting; waiting off by default."""
