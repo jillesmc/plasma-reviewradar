@@ -186,5 +186,67 @@ class SettingsAndManual(unittest.TestCase):
         self.assertEqual((plan.check_notifications, plan.run_full), (True, True))
 
 
+class CatchUp(unittest.TestCase):
+    """Catch-up gap (Spec: Notifications and sound › Catch-up; UT-050, UT-102)."""
+
+    def ticked(self, expected_in, **kw):
+        """A state whose last good tick planned the next one `expected_in` s from NOW (negative: in the past)."""
+        out = state(**kw)
+        out["lastTickAt"] = ago(60)
+        out["expectedTickAt"] = iso(later(expected_in))
+        return out
+
+    def test_threshold(self):
+        self.assertEqual(schedule.catch_up_threshold(state(), NOW, S), 600)            # max(3 x 180, 600)
+        self.assertEqual(schedule.catch_up_threshold(state(), NOW, Settings(full_interval=300)), 900)
+        self.assertEqual(schedule.catch_up_threshold(state(remaining=420), NOW, S), 1800)  # low budget: 600 s
+
+    def test_ut050_gap_after_suspend(self):
+        """UT-050 (gap half): last tick and success 45 min ago, full 180 s -> catch-up."""
+        prev = state(last_full=45 * 60)
+        prev["lastTickAt"] = ago(45 * 60)
+        self.assertTrue(schedule.catch_up_due(prev, NOW, S))
+        prev["expectedTickAt"] = ago(44 * 60)
+        self.assertTrue(schedule.catch_up_due(prev, NOW, S))
+        self.assertFalse(schedule.catch_up_due(self.ticked(-9 * 60), NOW, S))   # 9 min < 10 min
+        self.assertTrue(schedule.catch_up_due(self.ticked(-11 * 60), NOW, S))
+
+    def test_ut102_self_imposed_waits_never_catch_up(self):
+        """UT-102: low budget, ticks every 60 s, last full 9 min ago -> no catch-up; the same holds
+        after an exhausted window or a secondary-limit wait that QML slept through."""
+        low = self.ticked(-60, last_full=9 * 60, remaining=420)
+        self.assertFalse(schedule.catch_up_due(low, NOW, S))
+        # exhausted at 17:20 with resetAt 18:00: the blocked tick planned the next one at resetAt
+        exhausted = state(last_full=40 * 60, remaining=0, resetAt=iso(NOW))
+        exhausted["lastTickAt"] = ago(40 * 60)
+        exhausted["expectedTickAt"] = iso(NOW)
+        self.assertFalse(schedule.catch_up_due(exhausted, later(30), S))
+        # secondary limit at 17:30 with Retry-After 30 min
+        backoff = state(last_full=30 * 60)
+        backoff["full"]["backoffUntil"] = iso(later(-30))
+        backoff["full"]["intervalOverride"] = 360
+        backoff["lastTickAt"] = ago(30 * 60)
+        backoff["expectedTickAt"] = iso(later(-30))
+        self.assertFalse(schedule.catch_up_due(backoff, NOW, S))
+
+    def test_offline_gap_measures_from_last_good_tick(self):
+        """Offline ticks keep running (lastTickAt fresh) but never advance expectedTickAt."""
+        offline = self.ticked(-15 * 60, last_full=16 * 60)
+        self.assertEqual(offline["lastTickAt"], ago(60))
+        self.assertTrue(schedule.catch_up_due(offline, NOW, S))
+
+    def test_no_catch_up_on_first_run_or_without_reference(self):
+        self.assertFalse(schedule.catch_up_due(state(last_full=None), NOW, S))
+        self.assertFalse(schedule.catch_up_due(state(), NOW, S))  # no tick recorded yet
+
+    def test_record_tick_end_uses_next_poll_at(self):
+        prev = state()
+        schedule.record_tick_end(prev, NOW, S)
+        self.assertEqual(prev["expectedTickAt"], next_poll_at(prev, NOW, S))
+        blocked = state(remaining=0, resetAt="2026-12-23T18:40:00Z")
+        schedule.record_tick_end(blocked, NOW, S)
+        self.assertEqual(blocked["expectedTickAt"], "2026-12-23T18:40:00Z")
+
+
 if __name__ == "__main__":
     unittest.main()

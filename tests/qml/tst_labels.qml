@@ -86,4 +86,46 @@ TestCase {
         Labels.install(null, null, null);
         compare(Labels.reasonText({ code: "ci_failing" }), "CI failing");
     }
+
+    function test_popup_texts() {
+        compare(Labels.popupTitle({ itemId: "x", transition: "entered_needs_me", reason: { code: "review_requested" } }),
+                "Review requested");
+        compare(Labels.popupTitle({ itemId: "x", transition: "became_changed", change: { code: "checks", from: "running", to: "failing" } }),
+                "CI: running → failing");
+        compare(Labels.popupTitle({ itemId: "x", transition: "entered_waiting", reason: { code: "awaiting_review" } }),
+                "Awaiting review");
+        compare(Labels.popupTitle(null), "");
+        compare(Labels.popupBody({ repo: "acme/api", number: 41, title: "Add retry to uploader" }),
+                "acme/api#41 · Add retry to uploader");
+        compare(Labels.popupBody(null), "");
+    }
+
+    function test_error_banners() {
+        const offline = Labels.errorBanner({ code: "offline", cachedAt: "2026-12-23T14:02:00Z" }, "github.com");
+        compare([offline.type, offline.action], ["warning", "retry"]);
+        verify(offline.text.indexOf("Offline — showing data from ") === 0);
+        const limited = Labels.errorBanner({ code: "rate_limited", retryAt: "2026-12-23T18:40:00Z" }, "github.com");
+        compare([limited.type, limited.action], ["warning", ""]);
+        verify(limited.text.indexOf("GitHub rate limit reached — resumes at ") === 0);
+        const slow = Labels.errorBanner({ code: "secondary_rate_limit", retryAt: "2026-12-23T18:12:00Z" }, "github.com");
+        compare([slow.type, slow.action], ["warning", ""]);
+        verify(slow.text.indexOf("GitHub asked us to slow down — retrying at ") === 0);
+        const api = Labels.errorBanner({ code: "api_error", detail: "Something broke" }, "github.com");
+        compare([api.type, api.text, api.action], ["error", "GitHub error: Something broke", "retry"]);
+        const crash = Labels.errorBanner({ code: "backend_crashed" }, "github.com");
+        compare([crash.type, crash.text, crash.action], ["error", "Review Radar backend failed — see logs", "retry"]);
+        const unauth = Labels.errorBanner({ code: "gh_unauthenticated" }, "ghe.acme.io");
+        compare([unauth.type, unauth.text, unauth.action], ["error", "Not signed in to GitHub (ghe.acme.io)", "copy_login"]);
+        compare(Labels.errorBanner({ code: "gh_missing" }, "github.com").text, "GitHub CLI not found. Install the gh package");
+        compare(Labels.errorBanner(null, "github.com"), null);
+    }
+
+    function test_rate_texts() {
+        verify(Labels.lowBudgetText({ mode: "low_budget", resetAt: "2026-12-23T18:40:00Z" })
+               .indexOf("Low API budget — slowing down until ") === 0);
+        compare(Labels.lowBudgetText({ mode: "low_budget" }), "Low API budget — slowing down");
+        compare(Labels.lowBudgetText({ mode: "normal" }), "");
+        compare(Labels.lowBudgetText(null), "");
+        verify(Labels.refreshBlockedText("2026-12-23T18:40:00Z").indexOf("Rate limit — resumes at ") === 0);
+    }
 }

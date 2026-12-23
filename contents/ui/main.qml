@@ -11,6 +11,8 @@ import "command.js" as Command
 // Review Radar root: the Ticker and the Backend source live here; the views
 // (CompactIndicator, FullView, ItemRow, SectionHeader, Footer) only render the
 // snapshot printed by contents/code/radar.py (schema in the spec's _dx.md).
+// Notifier (KDE popups) and SoundPlayer (canberra-gtk-play) announce the
+// events of each applied snapshot.
 //
 // Theme rules (checked by `pw check`): colors only from Kirigami.Theme, sizes
 // from Kirigami.Units, fonts inherited, icons by freedesktop name, every word
@@ -49,6 +51,8 @@ PlasmoidItem {
     readonly property string account: snapshot && snapshot.account ? snapshot.account : ""
     readonly property string errorLine: Labels.errorText(error, configHost)
     readonly property var collapsedSections: Command.plain(Plasmoid.configuration.collapsedSections) || []
+    // resetAt while the primary rate limit is exhausted: refresh is disabled (US-032.AC-2).
+    readonly property string refreshBlockedUntil: Command.refreshBlockedUntil(snapshot, nowMs)
 
     readonly property string scriptPath: decodeURIComponent(
         Qt.resolvedUrl("../code/radar.py").toString().replace(/^file:\/\//, ""))
@@ -90,7 +94,7 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: i18n("Refresh")
             icon.name: "view-refresh"
-            enabled: !root.polling
+            enabled: !root.polling && root.refreshBlockedUntil === ""
             onTriggered: root.refresh(true)
         },
         PlasmaCore.Action {
@@ -108,9 +112,12 @@ PlasmoidItem {
     }
 
     // Ticker entry point. Skips while a poll runs, and skips until the
-    // snapshot's nextPollAt unless the user forced it.
+    // snapshot's nextPollAt unless the user forced it. A forced refresh inside
+    // an exhausted-limit window does nothing (the backend would refuse it too).
     function refresh(force) {
         if (polling)
+            return;
+        if (force && refreshBlockedUntil !== "")
             return;
         if (!Command.isDue(snapshot ? snapshot.nextPollAt : null, Date.now(), force))
             return;
@@ -170,6 +177,19 @@ PlasmoidItem {
         const baseline = snap.events && snap.events.baseline;
         if (fromPoll && prev !== null && !baseline && after > before)
             pulseRequested();
+        announce(snap);
+    }
+
+    // Popups and the one sound of an applied snapshot (never of one dropped by
+    // seq ordering: handleResult returns before this). Delivery is at most once.
+    function announce(snap) {
+        const plan = Command.eventsPlan(snap);
+        if (plan.summary)
+            notifier.notifySummary(plan.summary);
+        for (const entry of plan.popups)
+            notifier.notifyItem(entry.item, entry.popup);
+        if (plan.sound)
+            soundPlayer.play(plan.sound);
     }
 
     // Make `items` equal to the snapshot list, in order, touching only what changed.
@@ -223,6 +243,17 @@ PlasmoidItem {
     }
 
     // 45 s, above the backend's 25 s deadline: fires only if the poll never answers.
+    Notifier {
+        id: notifier
+        onOpenRequested: item => root.openItem(item)
+        onExpandRequested: root.expanded = true
+    }
+
+    SoundPlayer {
+        id: soundPlayer
+        configuration: Plasmoid.configuration
+    }
+
     Timer {
         id: watchdog
         interval: 45000
@@ -282,6 +313,7 @@ PlasmoidItem {
         error: root.error
         errorLine: root.errorLine
         polling: root.polling
+        refreshBlockedUntil: root.refreshBlockedUntil
         host: root.configHost
         account: root.account
         nowMs: root.nowMs

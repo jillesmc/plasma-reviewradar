@@ -9,8 +9,9 @@ import org.kde.kquickcontrolsaddons as KQuickControlsAddons
 
 import "labels.js" as Labels
 
-// Popup: header (title, refresh, mark all seen, settings), the sectioned list
-// (Needs me → Changed → Waiting on others) or a placeholder, and the footer.
+// Popup: header (title, refresh, mark all seen, settings), banners (error,
+// offline, rate limit), the sectioned list (Needs me → Changed → Waiting on
+// others) or a placeholder, and the footer.
 // 30 grid units wide; grows with content up to 75 % of the screen height,
 // then the list scrolls vertically (never horizontally). Header and footer
 // stay pinned outside the scroll area.
@@ -26,6 +27,8 @@ PlasmaExtras.Representation {
     property var error: null
     property string errorLine: ""
     property bool polling: false
+    // resetAt of an exhausted-limit window: refresh disabled until then (US-032.AC-2).
+    property string refreshBlockedUntil: ""
     property string host: ""
     property string account: ""
     property double nowMs: Date.now()
@@ -41,9 +44,11 @@ PlasmaExtras.Representation {
     signal closeRequested()
 
     readonly property bool canMarkAll: hasData && counts && counts.anyChanged > 0
+    readonly property bool canRefresh: refreshBlockedUntil === ""
     // Screen.height is 0 until the popup window exists; never collapse to 0 then.
     readonly property real maxHeight: Screen.height > 0 ? Screen.height * 0.75 : Kirigami.Units.gridUnit * 40
     readonly property real chromeHeight: (header ? header.implicitHeight : 0) + (footer && footer.visible ? footer.implicitHeight : 0)
+        + (banner.visible ? banner.implicitHeight + Kirigami.Units.smallSpacing * 2 : 0)
     // "", "loading", "all_clear", "gh_missing", "signed_out" or "error".
     readonly property string placeholderState: {
         if (model && model.count > 0)
@@ -59,6 +64,10 @@ PlasmaExtras.Representation {
             return "error";
         return "all_clear";
     }
+    // Error, offline and rate-limit banner over cached data (_uiux S3). The
+    // no-data error states are full placeholders instead, never both.
+    readonly property var bannerInfo: placeholderState === "" || placeholderState === "all_clear"
+        ? Labels.errorBanner(error, host) : null
 
     readonly property real placeholderHeight: {
         switch (placeholderState) {
@@ -149,14 +158,23 @@ PlasmaExtras.Representation {
                     id: refreshButton
                     anchors.fill: parent
                     visible: !view.polling
+                    enabled: view.canRefresh
                     icon.name: "view-refresh"
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: i18n("Refresh (Ctrl+R)")
                     Accessible.name: i18n("Refresh")
+                    Accessible.description: view.canRefresh ? "" : Labels.refreshBlockedText(view.refreshBlockedUntil)
                     onClicked: view.refreshRequested()
-                    PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
                 }
+
+                // A disabled button gets no hover: the wrapper keeps the tooltip
+                // ("Rate limit — resumes at 18:40").
+                HoverHandler {
+                    id: refreshHover
+                }
+                PlasmaComponents3.ToolTip.text: view.canRefresh ? refreshButton.text
+                    : Labels.refreshBlockedText(view.refreshBlockedUntil)
+                PlasmaComponents3.ToolTip.visible: refreshHover.hovered && !view.polling
 
                 PlasmaComponents3.BusyIndicator {
                     anchors.centerIn: parent
@@ -211,15 +229,48 @@ PlasmaExtras.Representation {
         Footer {
             anchors.fill: parent
             snapshot: view.snapshot
-            errorLine: view.errorLine
             account: view.account
             host: view.host
             nowMs: view.nowMs
         }
     }
 
+    Kirigami.InlineMessage {
+        id: banner
+        anchors {
+            top: parent.top
+            left: parent.left
+            right: parent.right
+            margins: Kirigami.Units.smallSpacing
+        }
+        visible: view.bannerInfo !== null
+        type: view.bannerInfo && view.bannerInfo.type === "warning" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Error
+        text: view.bannerInfo ? view.bannerInfo.text : ""
+        actions: [
+            Kirigami.Action {
+                icon.name: "view-refresh"
+                text: i18n("Retry")
+                visible: !!view.bannerInfo && view.bannerInfo.action === "retry"
+                enabled: !view.polling && view.canRefresh
+                onTriggered: view.refreshRequested()
+            },
+            Kirigami.Action {
+                icon.name: "edit-copy"
+                text: i18n("Copy %1", Labels.loginCommand(view.host))
+                visible: !!view.bannerInfo && view.bannerInfo.action === "copy_login"
+                onTriggered: clipboard.content = Labels.loginCommand(view.host)
+            }
+        ]
+    }
+
     Item {
-        anchors.fill: parent
+        anchors {
+            top: banner.visible ? banner.bottom : parent.top
+            topMargin: banner.visible ? Kirigami.Units.smallSpacing : 0
+            left: parent.left
+            right: parent.right
+            bottom: parent.bottom
+        }
         clip: true
 
         PlasmaComponents3.ScrollView {
@@ -365,7 +416,7 @@ PlasmaExtras.Representation {
             helpfulAction: Kirigami.Action {
                 icon.name: "view-refresh"
                 text: i18n("Retry")
-                enabled: !view.polling
+                enabled: !view.polling && view.canRefresh
                 onTriggered: view.refreshRequested()
             }
         }

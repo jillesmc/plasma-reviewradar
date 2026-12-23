@@ -299,3 +299,52 @@ function errorText(error, host) {
 function loginCommand(host) {
     return "gh auth login --hostname " + (host || "github.com");
 }
+
+// Banner under the popup header (_uiux S3) for an error carried with cached
+// data: {type: "error"|"warning", text, action: "retry"|"copy_login"|""}, or
+// null when there is nothing to show. Offline and rate limits are warnings.
+function errorBanner(error, host) {
+    if (!error || !error.code)
+        return null;
+    var text = errorText(error, host);
+    switch (error.code) {
+    case "offline": return { type: "warning", text: text, action: "retry" };
+    case "rate_limited":
+    case "secondary_rate_limit": return { type: "warning", text: text, action: "" };
+    case "gh_missing": return { type: "error", text: i18n("%1. %2", text, i18n("Install the gh package")), action: "" };
+    case "gh_unauthenticated": return { type: "error", text: text, action: "copy_login" };
+    }
+    return { type: "error", text: text, action: "retry" };
+}
+
+// Footer line while the backend stretches the full interval (US-032.AC-1).
+function lowBudgetText(rate) {
+    if (!rate || rate.mode !== "low_budget")
+        return "";
+    return rate.resetAt ? i18n("Low API budget — slowing down until %1", formatTime(rate.resetAt))
+                        : i18n("Low API budget — slowing down");
+}
+
+// Tooltip of the disabled refresh button inside an exhausted-limit window (US-032.AC-2).
+function refreshBlockedText(resetAt) {
+    return resetAt ? i18n("Rate limit — resumes at %1", formatTime(resetAt)) : i18n("Rate limit reached");
+}
+
+// ---------------------------------------------------------------- KDE popups
+
+// Per-item popup title (_uiux S10): the reason, or the change summary for
+// a became_changed popup (US-017.AC-4).
+function popupTitle(popup) {
+    if (!popup)
+        return "";
+    if (popup.transition === "became_changed")
+        return changeText(popup.change) || i18n("Changed");
+    return reasonText(popup.reason) || sectionText(popup.transition === "entered_waiting" ? "waiting" : "needs_me");
+}
+
+// Per-item popup body: "acme/api#41 · Add retry to uploader".
+function popupBody(item) {
+    if (!item)
+        return "";
+    return i18nc("notification body: owner/repo, number, title", "%1#%2 · %3", item.repo, item.number, item.title);
+}

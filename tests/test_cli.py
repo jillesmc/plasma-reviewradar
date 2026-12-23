@@ -4,10 +4,14 @@ Spec: _dx.md CLI and snapshot; System Architecture › Poller (two-phase); US-00
 """
 
 import json
+import subprocess
+import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
-from helpers import Env
+from helpers import RADAR, Env
 
 LATER = "2026-12-23T18:10:00Z"   # past fullInterval (180 s): the full query is due again
 LATER2 = "2026-12-23T18:20:00Z"
@@ -283,6 +287,117 @@ class PollerTests(CliTestCase):
         self.assertLess(elapsed, 27)
         self.assertEqual((snap["ok"], snap["error"]["code"]), (False, "offline"))
         self.assertEqual(snap["items"], good["items"])
+
+
+class NotificationTests(CliTestCase):
+    """Popups, sound, DND and catch-up end to end (Spec: Notifications and sound; US-017–US-021, US-033.EC-2)."""
+
+    STATE = "github.com-octocat-42.json"
+
+    def test_it002_rerequest_popup_and_sound(self):
+        """IT-002: baseline, then scenario_rerequest -> popups[0].reason review_requested, sound needs_me."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=LATER)
+        self.assertEqual(snap["events"]["popups"][0]["reason"]["code"], "review_requested")
+        self.assertEqual((snap["events"]["sound"], snap["events"]["summary"]), ("needs_me", None))
+        self.assertEqual(snap["warnings"], [])
+        self.assertEqual(env.state_file(self.STATE)["items"][snap["events"]["popups"][0]["itemId"]]["notified"],
+                         ["entered_needs_me:review_requested"])
+        again = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=LATER2)
+        self.assertEqual((again["source"], again["events"]["popups"], again["events"]["sound"]), ("graphql", [], None))
+
+    def test_it005_corrupt_state_then_catch_up(self):
+        """IT-005: garbage state -> exit 0, baseline, *.corrupt-* kept; 45 min later with changes -> catch_up."""
+        env = self.make_env()
+        env.state_dir.mkdir(parents=True)
+        (env.state_dir / self.STATE).write_text("{garbage")
+        first = env.run("poll", "--instance", "42")
+        self.assertTrue(first["events"]["baseline"])
+        self.assertEqual(len(list(env.state_dir.glob(self.STATE + ".corrupt-*"))), 1)
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest",
+                       RADAR_NOW="2026-12-23T18:45:00Z")
+        self.assertEqual(snap["events"]["summary"], {"kind": "catch_up", "counts": {"needs_me": 1},
+                                                     "itemIds": ["PR_kwDOAbc204"]})
+        self.assertEqual((snap["events"]["popups"], snap["events"]["sound"]), ([], "needs_me"))
+        self.assertFalse(env.state_file(self.STATE)["catchUpPending"])
+
+    def test_it011_dnd(self):
+        """IT-011: RADAR_DND=1 -> popups kept, sound null, dnd true; DND unreadable (no qdbus6) -> dnd false."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=LATER,
+                       RADAR_DND="1")
+        self.assertEqual((len(snap["events"]["popups"]), snap["events"]["sound"], snap["dnd"]), (1, None, True))
+
+        with tempfile.TemporaryDirectory() as bindir:
+            (Path(bindir) / "python3").symlink_to(sys.executable)  # fake gh's `env python3`; no qdbus6 here
+            run_env = env.env(PATH=bindir, RADAR_NOW=LATER2)
+            run_env.pop("RADAR_DND")
+            proc = subprocess.run([sys.executable, str(RADAR), "poll", "--instance", "42"], env=run_env,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        snap = json.loads(proc.stdout)
+        self.assertEqual((snap["ok"], snap["dnd"]), (True, False))
+
+    def test_ut102_exhausted_window_is_not_a_gap(self):
+        """UT-102 (process level): QML sleeps through an exhausted window (nextPollAt = resetAt), so the tick
+        40 min later is on schedule -> individual popups, no catch-up; a suspend past resetAt -> catch-up."""
+        for resume, kind in (("2026-12-23T18:40:30Z", None), ("2026-12-23T19:30:00Z", "catch_up")):
+            with self.subTest(resume=resume):
+                env = self.make_env()
+                env.run("poll", "--instance", "42")
+                hit = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="rate_exhausted", RADAR_NOW=LATER)
+                self.assertEqual((hit["error"]["code"], hit["nextPollAt"]), ("rate_limited", "2026-12-23T18:40:00Z"))
+                blocked = env.run("poll", "--instance", "42", "--force", RADAR_NOW=LATER2)  # middle-click inside
+                self.assertEqual(blocked["error"]["code"], "rate_limited")
+                snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=resume)
+                self.assertEqual(snap["source"], "graphql")
+                summary = snap["events"]["summary"]
+                self.assertEqual(summary and summary["kind"], kind)
+                self.assertEqual(len(snap["events"]["popups"]), 0 if kind else 1)
+                self.assertEqual(snap["events"]["sound"], "needs_me")
+
+    def test_low_budget_wait_is_not_a_gap(self):
+        """Low budget stretches the full interval to 600 s and QML waits for nextPollAt: no catch-up."""
+        env = self.make_env("scenario_low_budget")
+        first = env.run("poll", "--instance", "42")
+        self.assertEqual(first["nextPollAt"], "2026-12-23T18:10:00Z")
+        env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:10:00Z")
+        state = env.state_file(self.STATE)
+        self.assertFalse(state["catchUpPending"])
+        self.assertEqual(state["expectedTickAt"], "2026-12-23T18:20:00Z")
+
+    def test_offline_gap_then_recovery_catches_up(self):
+        """US-033.EC-2: offline ticks for 20 min after a good poll -> the recovery poll sends one catch-up summary."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        for minute in range(2, 21, 2):
+            bad = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="offline",
+                          RADAR_NOW=f"2026-12-23T18:{minute:02d}:00Z")
+            self.assertEqual(bad["events"], {"baseline": False, "summary": None, "sound": None, "popups": []})
+        state = env.state_file(self.STATE)
+        self.assertEqual((state["lastTickAt"], state["catchUpPending"]), ("2026-12-23T18:20:00Z", True))
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest",
+                       RADAR_NOW="2026-12-23T18:21:00Z")
+        self.assertEqual((snap["ok"], snap["events"]["summary"]["kind"], snap["events"]["popups"]),
+                         (True, "catch_up", []))
+
+        short = self.make_env()
+        short.run("poll", "--instance", "42")
+        short.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="offline", RADAR_NOW="2026-12-23T18:04:00Z")
+        snap = short.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest",
+                         RADAR_NOW="2026-12-23T18:06:00Z")
+        self.assertEqual((snap["events"]["summary"], len(snap["events"]["popups"])), (None, 1))
+
+    def test_missing_sound_file_warns(self):
+        """US-018.EC-1: the chosen class's custom file is missing -> warning sound_file_missing (QML plays the default)."""
+        env = self.make_env()
+        settings = json.dumps({"soundNeedsMeSource": "file:/nonexistent/ping.oga"})
+        env.run("poll", "--instance", "42", "--settings", settings)
+        snap = env.run("poll", "--instance", "42", "--settings", settings, RADAR_FAKE_SCENARIO="scenario_rerequest",
+                       RADAR_NOW=LATER)
+        self.assertEqual((snap["events"]["sound"], snap["warnings"]), ("needs_me", ["sound_file_missing"]))
 
 
 class ActTests(CliTestCase):

@@ -4,6 +4,7 @@ import QtTest
 import "../../contents/ui/command.js" as Command
 
 // UT-106: shq() quoting survives a POSIX shell. UT-107: seq ordering.
+// S4: events plan (popups/summary/sound per applied snapshot), sound command, refresh-blocked window.
 TestCase {
     name: "Command"
 
@@ -119,5 +120,78 @@ TestCase {
         compare(Command.parseResult({ "exit code": 1, "stdout": "", "stderr": "Traceback" }).error.code, "backend_crashed");
         compare(Command.parseResult({ "exit code": 0, "stdout": "not json", "stderr": "" }).error.code, "backend_crashed");
         compare(Command.parseResult({ "exit code": 0, "stdout": "[1]", "stderr": "" }).error.code, "backend_crashed");
+    }
+
+    readonly property string detached: " >/dev/null 2>&1 &"
+
+    function test_sound_command_event() {
+        const cmd = Command.soundCommand("event:message-attention", "needs_me");
+        verify(cmd.endsWith(detached));
+        compare(shellSplit(cmd.slice(0, -detached.length)), ["canberra-gtk-play", "-i", "message-attention"]);
+        const bell = Command.soundCommand("event:bell", "changed");
+        compare(shellSplit(bell.slice(0, -detached.length)), ["canberra-gtk-play", "-i", "bell"]);
+    }
+
+    function test_sound_command_file_falls_back() {
+        const path = "/home/u/My Sounds/it's $(id).oga";
+        const cmd = Command.soundCommand("file:" + path, "changed");
+        verify(cmd.startsWith("{ ") && cmd.endsWith("; }" + detached));
+        const inner = cmd.slice(2, -("; }".length + detached.length)).split(" || ");
+        compare(inner.length, 2);
+        compare(shellSplit(inner[0]), ["canberra-gtk-play", "-f", path]);
+        compare(shellSplit(inner[1]), ["canberra-gtk-play", "-i", "message-new-instant"]);
+    }
+
+    function test_sound_command_malformed_uses_default() {
+        for (const bad of ["", "event:", "event:a b", "event:'; rm -rf ~; '", "file:relative.oga", "beep", null]) {
+            const cmd = Command.soundCommand(bad, "waiting");
+            compare(shellSplit(cmd.slice(0, -detached.length)), ["canberra-gtk-play", "-i", "message-sent-instant"],
+                    "source " + JSON.stringify(bad));
+        }
+        compare(Command.SOUND_SOURCE_KEYS.waiting, "soundWaitingSource");
+    }
+
+    function snap(events, extra) {
+        const out = { seq: 5, dnd: false, items: [{ id: "PR_1", repo: "acme/api", number: 41, title: "T" },
+                                                   { id: "PR_2", repo: "acme/web", number: 7, title: "U" }],
+                      events: events };
+        for (const k in extra || {})
+            out[k] = extra[k];
+        return out;
+    }
+
+    function test_events_plan_popups_and_sound() {
+        const popup = { itemId: "PR_1", transition: "entered_needs_me", reason: { code: "review_requested" } };
+        const ghost = { itemId: "PR_gone", transition: "entered_needs_me", reason: { code: "ci_failing" } };
+        const plan = Command.eventsPlan(snap({ baseline: false, summary: null, sound: "needs_me", popups: [popup, ghost] }));
+        compare(plan.popups.length, 1);
+        compare(plan.popups[0].item.number, 41);
+        compare(plan.popups[0].popup, popup);
+        compare(plan.summary, null);
+        compare(plan.sound, "needs_me");
+    }
+
+    function test_events_plan_summary_baseline_dnd() {
+        const summary = { kind: "coalesced", counts: { needs_me: 5 }, itemIds: ["PR_1", "PR_2"] };
+        const coalesced = Command.eventsPlan(snap({ baseline: false, summary: summary, sound: "needs_me", popups: [] }));
+        compare(coalesced.summary, summary);
+        compare(coalesced.popups.length, 0);
+        const base = Command.eventsPlan(snap({ baseline: true, summary: null, sound: "needs_me",
+                                               popups: [{ itemId: "PR_1", transition: "entered_needs_me" }] }));
+        compare([base.popups.length, base.summary, base.sound], [0, null, null]);
+        const quiet = Command.eventsPlan(snap({ baseline: false, summary: null, sound: "changed", popups: [] }, { dnd: true }));
+        compare(quiet.sound, null);
+        compare(Command.eventsPlan(null).popups.length, 0);
+        compare(Command.eventsPlan({ seq: 1 }).sound, null);
+    }
+
+    function test_refresh_blocked_until() {
+        const now = Date.UTC(2026, 11, 23, 18, 0, 0);
+        const exhausted = { rate: { mode: "exhausted", resetAt: "2026-12-23T18:40:00Z" } };
+        compare(Command.refreshBlockedUntil(exhausted, now), "2026-12-23T18:40:00Z");
+        compare(Command.refreshBlockedUntil(exhausted, Date.UTC(2026, 11, 23, 18, 40, 0)), "");
+        compare(Command.refreshBlockedUntil({ rate: { mode: "low_budget", resetAt: "2026-12-23T18:40:00Z" } }, now), "");
+        compare(Command.refreshBlockedUntil({ rate: { mode: "secondary_backoff" } }, now), "");
+        compare(Command.refreshBlockedUntil(null, now), "");
     }
 }

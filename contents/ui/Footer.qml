@@ -5,18 +5,19 @@ import org.kde.kirigami as Kirigami
 
 import "labels.js" as Labels
 
-// Popup footer: truncation notes, freshness (or the error line, which carries
-// the cache timestamp) with the API budget on hover, and the account.
+// Popup footer: truncation notes, the low-budget line, freshness with the API
+// budget on hover, and the account. Errors live in the banner above the list;
+// the freshness line shows how old the cached data is.
 ColumnLayout {
     id: footer
 
     property var snapshot: null
-    property string errorLine: ""
     property string account: ""
     property string host: ""
     property double nowMs: Date.now()
 
     readonly property var truncated: snapshot && snapshot.truncated ? snapshot.truncated : []
+    readonly property string lowBudget: snapshot ? Labels.lowBudgetText(snapshot.rate) : ""
 
     spacing: Kirigami.Units.smallSpacing / 2
 
@@ -32,6 +33,16 @@ ColumnLayout {
         }
     }
 
+    PlasmaComponents3.Label {
+        Layout.fillWidth: true
+        visible: footer.lowBudget !== ""
+        text: footer.lowBudget
+        font: Kirigami.Theme.smallFont
+        color: Kirigami.Theme.neutralTextColor
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+    }
+
     RowLayout {
         Layout.fillWidth: true
         spacing: Kirigami.Units.largeSpacing
@@ -39,10 +50,9 @@ ColumnLayout {
         PlasmaComponents3.Label {
             id: freshness
             Layout.fillWidth: true
-            text: footer.errorLine !== "" ? footer.errorLine
-                : (footer.snapshot ? Labels.updatedText(footer.snapshot.fetchedAt, footer.nowMs) : "")
+            text: footer.snapshot ? Labels.updatedText(footer.snapshot.fetchedAt, footer.nowMs) : ""
             font: Kirigami.Theme.smallFont
-            color: footer.errorLine !== "" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+            color: Kirigami.Theme.disabledTextColor
             elide: Text.ElideRight
             textFormat: Text.PlainText
 

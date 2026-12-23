@@ -1,4 +1,5 @@
-"""Differ unit tests (no I/O). Spec: Core Interfaces `diff`; Business Rules › Changed, lifecycle; US-008, US-013, US-014."""
+"""Differ unit tests (no I/O). Spec: Core Interfaces `diff`; Business Rules › Changed, lifecycle,
+Notifications and sound; US-008, US-013, US-014, US-017–US-021."""
 
 import copy
 import unittest
@@ -7,7 +8,8 @@ from datetime import timedelta
 from helpers import LOGIN, node
 
 from radar.clock import iso, parse_iso
-from radar.diff import Fetched, absent_ids, apply_seen, merge_poll, reconcile
+from radar import schedule
+from radar.diff import Fetched, Transition, absent_ids, apply_seen, build_events, merge_poll, reconcile
 from radar.settings import Settings
 from radar.state import empty_state
 
@@ -19,14 +21,14 @@ def at(minutes):
     return T0 + timedelta(minutes=minutes)
 
 
-def poll(state, nodes, now, *, settings=S, lookups=None, truncated=(), dnd=False):
+def poll(state, nodes, now, *, settings=S, lookups=None, truncated=(), dnd=False, catch_up=False):
     """One poll's phase 3: merge GitHub data, then reconcile (baseline on first success)."""
     fetched = Fetched(nodes={n["id"]: copy.deepcopy(n) for n in nodes}, lookups=lookups or {},
                       truncated=list(truncated))
     baseline = state["full"]["lastSuccessAt"] is None
     merged = merge_poll(state, fetched, LOGIN, now)
     merged["full"]["lastSuccessAt"] = iso(now)
-    return reconcile(merged, LOGIN, settings, now, dnd, baseline=baseline)
+    return reconcile(merged, LOGIN, settings, now, dnd, baseline=baseline, catch_up=catch_up)
 
 
 def act_seen(state, ids, now, settings=S):
@@ -286,6 +288,157 @@ class BaselineAndScope(unittest.TestCase):
         r = poll(r.state, [node("PR_1", author=LOGIN, checks="PENDING"), draft], at(5), settings=wide)
         self.assertEqual(row(r, "PR_D")["changed"], False)
         self.assertEqual(r.transitions, [])
+
+
+def needs(n):
+    """A PR whose review is directly requested from me (needs_me / review_requested)."""
+    return node(f"PR_N{n}", author="alice", requests=[("User", LOGIN)], relations=("review_requested",))
+
+
+def mine(n, **kw):
+    """My PR waiting on checks (waiting / checks_running)."""
+    return node(f"PR_M{n}", author=LOGIN, checks="PENDING", decision="REVIEW_REQUIRED", **kw)
+
+
+def classes(n_needs=0, n_changed=0, n_waiting=0):
+    """Transitions of the three classes, as diff would produce them."""
+    out = [Transition(f"PR_N{i}", "entered_needs_me", "review_requested", {"code": "review_requested"})
+           for i in range(n_needs)]
+    out += [Transition(f"PR_C{i}", "became_changed", "approved", {"code": "approved"}) for i in range(n_changed)]
+    out += [Transition(f"PR_W{i}", "entered_waiting", "awaiting_review", {"code": "awaiting_review"})
+            for i in range(n_waiting)]
+    return out
+
+
+ALL_SOUNDS = Settings(sound_needs_me=True, sound_changed=True, sound_waiting=True)
+
+
+class Notifications(unittest.TestCase):
+    def setup_changes(self, settings=S, n_needs=2, n_changed=3, catch_up=False, now=at(5)):
+        """Baseline with my PRs, then n_needs new review requests and n_changed of my PRs changed."""
+        base = [mine(i) for i in range(n_changed)]
+        r = poll(fresh(), base, at(0), settings=settings)
+        changed = [mine(i, requests=[("User", "bob")]) for i in range(n_changed)]
+        return poll(r.state, changed + [needs(i) for i in range(n_needs)], now, settings=settings,
+                    catch_up=catch_up)
+
+    def test_ut030_baseline_silent(self):
+        """UT-030: baseline with 5 items, 2 needs-me -> baseline, no popups, no sound, nothing changed."""
+        r = poll(fresh(), [needs(0), needs(1), mine(0), mine(1), mine(2)], at(0))
+        self.assertTrue(r.events["baseline"])
+        self.assertEqual((r.events["popups"], r.events["sound"], r.events["summary"]), ([], None, None))
+        self.assertEqual(r.counts["needs_me"], 2)
+        self.assertFalse(any(v["changed"] for v in r.visible))
+
+    def test_ut031_needs_me_popup(self):
+        """UT-031: one item enters needs_me -> one popup with codes only, sound needs_me."""
+        r = poll(fresh(), [mine(0)], at(0))
+        pr = node("PR_kwDOAbc123", author="alice", requests=[("User", LOGIN)], relations=("review_requested",))
+        r = poll(r.state, [mine(0), pr], at(5))
+        self.assertEqual(r.events["popups"], [{"itemId": "PR_kwDOAbc123", "transition": "entered_needs_me",
+                                               "reason": {"code": "review_requested"}}])
+        self.assertEqual((r.events["sound"], r.events["summary"]), ("needs_me", None))
+
+    def test_ut031_new_waiting_item_is_entered_waiting(self):
+        """A brand-new waiting item is entered_waiting (never became_changed): no popup, no sound by default."""
+        r = poll(fresh(), [mine(0)], at(0))
+        r = poll(r.state, [mine(0), mine(1)], at(5))
+        self.assertEqual([(t.item_id, t.kind) for t in r.transitions], [("PR_M1", "entered_waiting")])
+        self.assertEqual((r.events["popups"], r.events["sound"]), ([], None))
+        again = poll(r.state, [mine(0), mine(1)], at(10))
+        self.assertEqual(again.transitions, [])
+
+    def test_ut032_notify_changed_popup(self):
+        """UT-032: notify_changed=True; one became_changed -> popup with its change object."""
+        settings = Settings(notify_changed=True)
+        r = self.setup_changes(settings, n_needs=0, n_changed=1)
+        self.assertEqual(r.events["popups"], [{"itemId": "PR_M0", "transition": "became_changed",
+                                               "change": {"code": "rerequested"}}])
+        self.assertEqual(r.events["sound"], "changed")
+        default = self.setup_changes(S, n_needs=0, n_changed=1)
+        self.assertEqual((default.events["popups"], default.events["sound"]), ([], "changed"))
+
+    def test_ut033_coalesce_over_three(self):
+        """UT-033: 4 needs-me -> coalesced summary, no popups; exactly 3 -> 3 popups."""
+        r = self.setup_changes(n_needs=4, n_changed=0)
+        self.assertEqual(r.events["popups"], [])
+        self.assertEqual(r.events["summary"], {"kind": "coalesced", "counts": {"needs_me": 4},
+                                               "itemIds": ["PR_N0", "PR_N1", "PR_N2", "PR_N3"]})
+        self.assertEqual(r.events["sound"], "needs_me")
+        three = self.setup_changes(n_needs=3, n_changed=0)
+        self.assertEqual((len(three.events["popups"]), three.events["summary"]), (3, None))
+
+    def test_ut034_idempotent(self):
+        """UT-034: the same data twice -> the second run has no transitions, popups or sound."""
+        r = self.setup_changes(Settings(notify_changed=True))
+        self.assertTrue(r.transitions)
+        again = poll(r.state, [mine(i, requests=[("User", "bob")]) for i in range(3)] + [needs(0), needs(1)], at(10))
+        self.assertEqual((again.transitions, again.events["popups"], again.events["sound"]), ([], [], None))
+
+    def test_ut035_recurrence_notifies_again(self):
+        """UT-035: ci_failing notified -> SUCCESS clears the key -> FAILURE popups again."""
+        pr = lambda checks: node(author=LOGIN, checks=checks, decision="REVIEW_REQUIRED")  # noqa: E731
+        r = poll(fresh(), [pr("PENDING")], at(0))
+        r = poll(r.state, [pr("FAILURE")], at(5))
+        self.assertEqual(r.events["popups"][0]["reason"], {"code": "ci_failing"})
+        self.assertIn("entered_needs_me:ci_failing", r.state["items"]["PR_1"]["notified"])
+        r = poll(r.state, [pr("SUCCESS")], at(10))
+        self.assertNotIn("entered_needs_me:ci_failing", r.state["items"]["PR_1"]["notified"])
+        self.assertEqual(r.events["popups"], [])
+        r = poll(r.state, [pr("FAILURE")], at(15))
+        self.assertEqual(r.events["popups"], [{"itemId": "PR_1", "transition": "entered_needs_me",
+                                               "reason": {"code": "ci_failing"}}])
+
+    def test_ut036_one_sound_by_priority(self):
+        """UT-036: one sound per poll, needs_me > changed > waiting; waiting off by default."""
+        self.assertEqual(build_events(classes(2, 1, 3), ALL_SOUNDS, False)["sound"], "needs_me")
+        self.assertEqual(build_events(classes(0, 1, 1), ALL_SOUNDS, False)["sound"], "changed")
+        self.assertEqual(build_events(classes(0, 0, 1), ALL_SOUNDS, False)["sound"], "waiting")
+        self.assertIsNone(build_events(classes(0, 0, 1), S, False)["sound"])
+
+    def test_ut038_disabled_class_falls_through(self):
+        """UT-038: needs_me sound off -> changed plays; all off -> no sound."""
+        self.assertEqual(build_events(classes(1, 1, 0), Settings(sound_needs_me=False), False)["sound"], "changed")
+        off = Settings(sound_needs_me=False, sound_changed=False, sound_waiting=False)
+        self.assertIsNone(build_events(classes(1, 1, 1), off, False)["sound"])
+
+    def test_ut039_dnd_keeps_popup_drops_sound(self):
+        """UT-039: dnd=True with a needs-me transition -> popup emitted, sound None."""
+        r = poll(fresh(), [mine(0)], at(0))
+        r = poll(r.state, [mine(0), needs(0)], at(5), dnd=True)
+        self.assertEqual(len(r.events["popups"]), 1)
+        self.assertIsNone(r.events["sound"])
+
+    def test_ut050_catch_up_summary(self):
+        """UT-050: last tick and success 45 min ago (full 180 s) -> catch-up: one summary, no popups, one sound."""
+        prev = fresh()
+        prev["lastTickAt"] = prev["full"]["lastSuccessAt"] = iso(at(-45))
+        self.assertTrue(schedule.catch_up_due(prev, at(0), Settings(full_interval=180)))
+        r = self.setup_changes(Settings(notify_changed=True), catch_up=True)
+        self.assertEqual(r.events["popups"], [])
+        self.assertEqual(r.events["summary"]["kind"], "catch_up")
+        self.assertEqual(r.events["summary"]["counts"], {"needs_me": 2, "changed": 3})
+        self.assertEqual(sorted(r.events["summary"]["itemIds"]), ["PR_M0", "PR_M1", "PR_M2", "PR_N0", "PR_N1"])
+        self.assertEqual(r.events["sound"], "needs_me")
+
+    def test_ut103_summary_counts_popup_classes_only(self):
+        """UT-103: catch-up with default notify_changed=False counts needs_me only; no popup class -> no summary."""
+        r = self.setup_changes(S, catch_up=True)
+        self.assertEqual(r.events["summary"]["counts"], {"needs_me": 2})
+        self.assertEqual(sorted(r.events["summary"]["itemIds"]), ["PR_N0", "PR_N1"])
+        silent = Settings(notify_needs_me=False, notify_changed=False, notify_waiting=False)
+        r = self.setup_changes(silent, catch_up=True)
+        self.assertEqual((r.events["summary"], r.events["popups"], r.events["sound"]), (None, [], "needs_me"))
+        coalesced = build_events(classes(2, 3, 0), Settings(notify_changed=False), False)
+        self.assertEqual((coalesced["summary"], len(coalesced["popups"])), (None, 2))  # 2 popups: under the cap
+
+    def test_silenced_items_never_notify(self):
+        """Safety invariant 9: a snoozed item entering needs-me makes no transition, popup or sound."""
+        r = poll(fresh(), [mine(0)], at(0))
+        state = copy.deepcopy(r.state)
+        state["items"]["PR_M0"]["snooze"] = {"until": iso(at(240)), "untilChange": None}
+        r = poll(state, [node("PR_M0", author=LOGIN, checks="FAILURE", decision="REVIEW_REQUIRED")], at(5))
+        self.assertEqual((r.transitions, r.events["popups"], r.events["sound"]), ([], [], None))
 
 
 if __name__ == "__main__":

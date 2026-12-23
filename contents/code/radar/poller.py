@@ -21,10 +21,13 @@ from .classify import normalize
 from .diff import DiffResult, Fetched, absent_ids, apply_seen, empty_events, merge_poll, reconcile
 from .schedule import TickPlan, plan_tick  # noqa: F401  (scheduling lives in schedule.py)
 from .settings import Settings
+from .sound import resolve_sound, source_for
 from .state import StateStore, empty_state, read_pointer, write_pointer
 
 # notifications errors that never block the planned full query (REST trouble only)
 SOFT_NOTIFICATION_ERRORS = ("api_error", "rate_limited")
+# failures after which GitHub itself sets the wait: the tick still counts as contact (no catch-up)
+SELF_IMPOSED_WAITS = ("rate_limited", "secondary_rate_limit")
 
 
 def _next_seq(state: dict, host: str, instance: str, store: StateStore) -> int:
@@ -54,6 +57,9 @@ def build_snapshot(*, seq: int, host: str, login: str | None, instance: str, sta
     counts = (result.counts if result else
               {"needs_me": 0, "changed": 0, "anyChanged": 0, "waiting": 0, "snoozed": 0, "muted": 0, "out_of_scope": 0})
     warnings = list(warnings) + (["notifications_unavailable"] if _unavailable(state) else [])
+    sound = (events or {}).get("sound")
+    if sound and resolve_sound(source_for(settings, sound), sound)[2]:
+        warnings.append("sound_file_missing")  # QML falls back to the class's default theme sound
     return {
         "schema": SCHEMA,
         "seq": seq,
@@ -223,6 +229,8 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
         state = store.load(now)
         seq = _next_seq(state, host, instance, store)
         state["seq"] = seq
+        if schedule.catch_up_due(state, now, settings):
+            state["catchUpPending"] = True  # consumed by the next successful full query
         state["lastTickAt"] = clock.iso(now)
         plan = plan_tick(state, now, settings, force)
         if plan.manual:
@@ -230,8 +238,10 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
         idle = plan.blocked is None and not (plan.check_notifications or plan.run_full)
         if plan.blocked or idle:
             # blocked: no GitHub call inside an exhausted window or a secondary-limit wait (invariant 8)
-            result = reconcile(state, login, settings, now, dnd_on, emit=idle and not dry_run)
+            result = reconcile(state, login, settings, now, dnd_on, emit=idle and not dry_run,
+                               catch_up=bool(state.get("catchUpPending")))
             saved = result.state if idle else state
+            schedule.record_tick_end(saved, now, settings)  # idle or a self-imposed wait: never a gap
             if not dry_run:
                 store.save(saved)
                 write_pointer(host, instance, login, seq, store.dir)
@@ -271,17 +281,25 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
             _record_failure(fresh, now, failure, attempted_full, settings)
             result = reconcile(fresh, login, settings, now, dnd_on, emit=False)
             saved = fresh  # error ticks never mark transitions notified
+            if failure.code in SELF_IMPOSED_WAITS:
+                schedule.record_tick_end(saved, now, settings)
             error = _error(failure.code, failure.detail, saved, _retry_at(failure.code, saved, now, settings))
         elif fetched is None:  # notifications only: 304, or 200 without activity after the last full run
-            result = reconcile(fresh, login, settings, now, dnd_on, emit=not dry_run)
+            result = reconcile(fresh, login, settings, now, dnd_on, emit=not dry_run,
+                               catch_up=bool(fresh.get("catchUpPending")))
             saved = result.state
+            schedule.record_tick_end(saved, now, settings)
         else:
             baseline = fresh.get("full", {}).get("lastSuccessAt") is None
             merged = merge_poll(fresh, fetched, login, now)
             schedule.record_full_success(merged, now)
             merged["truncated"] = fetched.truncated
-            result = reconcile(merged, login, settings, now, dnd_on, baseline=baseline, emit=not dry_run)
+            catch_up = bool(merged.get("catchUpPending")) and not baseline
+            result = reconcile(merged, login, settings, now, dnd_on, baseline=baseline, emit=not dry_run,
+                               catch_up=catch_up)
             saved = result.state
+            saved["catchUpPending"] = False
+            schedule.record_tick_end(saved, now, settings)
         seq = _next_seq(saved, host, instance, store)
         saved["seq"] = seq
         if not dry_run:

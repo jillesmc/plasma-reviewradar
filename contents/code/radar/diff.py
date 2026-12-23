@@ -24,6 +24,7 @@ RETENTION_S = 30 * 24 * 3600
 SECTION_ORDER = ("needs_me", "changed", "waiting")
 TRANSITION_CLASS = {"entered_needs_me": "needs_me", "became_changed": "changed", "entered_waiting": "waiting"}
 CLASS_PRIORITY = ("needs_me", "changed", "waiting")
+COALESCE_OVER = 3             # more popups than this in one poll collapse into one summary
 CHECK_LABELS = {"SUCCESS": "passing", "FAILURE": "failing", "ERROR": "failing", "PENDING": "running",
                 "EXPECTED": "running", "": "none"}
 
@@ -242,10 +243,12 @@ def baseline_ids(state: dict, settings: Settings, baseline: bool, widen: bool = 
 
 
 def reconcile(state: dict, login: str, settings: Settings, now: datetime, dnd: bool,
-              baseline: bool = False, emit: bool = True, widen: bool = True) -> DiffResult:
+              baseline: bool = False, emit: bool = True, widen: bool = True,
+              catch_up: bool = False) -> DiffResult:
     """Classify every active entry from its persisted node and diff it.
 
     widen=False (act verbs) leaves scope widening and scopeHash to the poll.
+    catch_up=True collapses this poll's transitions into one catch_up summary.
     """
     state = copy.deepcopy(state)
     items = state.setdefault("items", {})
@@ -257,7 +260,7 @@ def reconcile(state: dict, login: str, settings: Settings, now: datetime, dnd: b
     seen_at = {i: e.get("seenAt") for i, e in items.items()}
     classified = classify(active, login, settings, seen_at)
     result = diff(state, classified, settings, now, dnd, login=login, baseline_ids=fresh,
-                  baseline=baseline, emit=emit)
+                  baseline=baseline, emit=emit, catch_up=catch_up)
     if widen:
         result.state["scopeHash"] = scope_hash(settings)
     return result
@@ -299,7 +302,7 @@ def _view(item: Item, section: str, changed: bool, change: dict | None, terminal
 
 def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: bool, *,
          login: str = "", baseline_ids: set | frozenset = frozenset(), baseline: bool = False,
-         emit: bool = True) -> DiffResult:
+         emit: bool = True, catch_up: bool = False) -> DiffResult:
     state = copy.deepcopy(prev)
     entries = state.setdefault("items", {})
     stamp = iso(now)
@@ -383,13 +386,21 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
         events = empty_events()
         events["baseline"] = bool(baseline and emit)
     else:
-        events = build_events(transitions, settings, dnd)
+        events = build_events(transitions, settings, dnd, catch_up=catch_up)
     return DiffResult(state=state, visible=rows, transitions=transitions, events=events, counts=counts,
                       silenced=silenced)
 
 
 def _pick_transition(item: Item, new_keys: list[str], change: dict | None) -> list[Transition]:
-    """At most one transition per item, by class priority needs_me > changed > waiting."""
+    """At most one transition per item, by class priority needs_me > changed > waiting.
+
+    A brand-new item enters its own status class: it never "became" changed
+    (there was no false before), so a new waiting PR is entered_waiting and
+    follows the waiting popup/sound settings (off by default).
+    """
+    if change and change.get("code") == "new" and "entered_waiting" in new_keys and item.reasons:
+        reason = item.reasons[0]
+        return [Transition(item.id, "entered_waiting", reason.code, reason.to_json())]
     out = []
     needs = [k.split(":", 1)[1] for k in new_keys if k.startswith("entered_needs_me:")]
     if needs:
@@ -403,10 +414,14 @@ def _pick_transition(item: Item, new_keys: list[str], change: dict | None) -> li
     return out
 
 
-def build_events(transitions: list[Transition], settings: Settings, dnd: bool) -> dict:
-    """Popups per enabled class and one sound by priority.
+def build_events(transitions: list[Transition], settings: Settings, dnd: bool, catch_up: bool = False) -> dict:
+    """Popups for the popup-enabled classes, an optional summary, and one sound.
 
-    S4 extends this with coalescing, catch-up summaries and sound sources.
+    - more than COALESCE_OVER popups -> one `coalesced` summary, no popups;
+    - catch_up -> one `catch_up` summary for all transitions, no popups;
+    - a summary counts only popup-enabled classes and is None when none is;
+    - the sound is the highest-priority class present with its sound enabled,
+      also when that class has no popup; None under DND.
     """
     events = empty_events()
     notify = {"needs_me": settings.notify_needs_me, "changed": settings.notify_changed,
@@ -414,13 +429,25 @@ def build_events(transitions: list[Transition], settings: Settings, dnd: bool) -
     sound_on = {"needs_me": settings.sound_needs_me, "changed": settings.sound_changed,
                 "waiting": settings.sound_waiting}
     present = set()
+    popups = []
     for t in transitions:
         cls = TRANSITION_CLASS[t.kind]
         present.add(cls)
         if notify[cls]:
             popup = {"itemId": t.item_id, "transition": t.kind}
             popup["change" if t.kind == "became_changed" else "reason"] = dict(t.detail)
-            events["popups"].append(popup)
+            popups.append(popup)
+    if catch_up or len(popups) > COALESCE_OVER:
+        if popups:
+            counts = {}
+            for popup in popups:
+                cls = TRANSITION_CLASS[popup["transition"]]
+                counts[cls] = counts.get(cls, 0) + 1
+            events["summary"] = {"kind": "catch_up" if catch_up else "coalesced",
+                                 "counts": {c: counts[c] for c in CLASS_PRIORITY if c in counts},
+                                 "itemIds": [p["itemId"] for p in popups]}
+    else:
+        events["popups"] = popups
     if not dnd:
         events["sound"] = next((c for c in CLASS_PRIORITY if c in present and sound_on[c]), None)
     return events

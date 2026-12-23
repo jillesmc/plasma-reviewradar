@@ -44,6 +44,8 @@ def empty_state(host: str, login: str, instance: str) -> dict:
         "seq": 0,
         "scopeHash": None,
         "lastTickAt": None,
+        "expectedTickAt": None,
+        "catchUpPending": False,
         "notifications": {"etag": None, "pollInterval": 60, "lastCheckedAt": None, "unavailable": False,
                           "activityAt": None},
         "full": {"lastRunAt": None, "lastSuccessAt": None, "intervalOverride": None, "backoffUntil": None,

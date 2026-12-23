@@ -104,3 +104,69 @@ function parseResult(data) {
         return { error: { code: "backend_crashed", detail: String(e) } };
     }
 }
+
+// ---------------------------------------------------------------- events
+
+// What one applied snapshot asks QML to announce: {popups: [{item, popup}],
+// summary, sound}. Nothing on baseline, nothing for a popup whose item is not
+// in the list, no sound when the snapshot reports DND (the backend already
+// nulls it; this guards a stale reading). Call only for snapshots that passed
+// shouldApply(), so a snapshot dropped by seq ordering never notifies.
+function eventsPlan(snap) {
+    var plan = { popups: [], summary: null, sound: null };
+    var events = snap ? snap.events : null;
+    if (!events || events.baseline)
+        return plan;
+    var byId = {};
+    var items = snap.items || [];
+    for (var i = 0; i < items.length; ++i)
+        byId[items[i].id] = items[i];
+    if (events.summary)
+        plan.summary = events.summary;
+    else {
+        var popups = events.popups || [];
+        for (var j = 0; j < popups.length; ++j) {
+            var item = byId[popups[j].itemId];
+            if (item)
+                plan.popups.push({ item: item, popup: popups[j] });
+        }
+    }
+    if (events.sound && !snap.dnd)
+        plan.sound = events.sound;
+    return plan;
+}
+
+// ---------------------------------------------------------------- sound
+
+var SOUND_DEFAULTS = { needs_me: "message-attention", changed: "message-new-instant", waiting: "message-sent-instant" };
+var SOUND_SOURCE_KEYS = { needs_me: "soundNeedsMeSource", changed: "soundChangedSource", waiting: "soundWaitingSource" };
+var SOUND_PLAYER = "canberra-gtk-play";
+
+// canberra-gtk-play command line for a class's source ("event:<id>" or
+// "file:<path>"), detached (`&`, output discarded) so the executable engine
+// returns at once. A file that fails to play falls back to the class's default
+// theme sound (US-018.EC-1); a malformed source plays the default directly.
+function soundCommand(source, cls) {
+    var fallback = SOUND_DEFAULTS[cls] || SOUND_DEFAULTS.needs_me;
+    var text = String(source || "");
+    var colon = text.indexOf(":");
+    var kind = colon > 0 ? text.slice(0, colon) : "";
+    var value = colon > 0 ? text.slice(colon + 1).trim() : "";
+    var play;
+    if (kind === "file" && value.charAt(0) === "/")
+        play = "{ " + SOUND_PLAYER + " -f " + shq(value) + " || " + SOUND_PLAYER + " -i " + shq(fallback) + "; }";
+    else
+        play = SOUND_PLAYER + " -i " + shq(kind === "event" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) ? value : fallback);
+    return play + " >/dev/null 2>&1 &";
+}
+
+// ---------------------------------------------------------------- refresh
+
+// resetAt while the primary limit is exhausted (refresh disabled, US-032.AC-2), else "".
+function refreshBlockedUntil(snap, nowMs) {
+    var rate = snap ? snap.rate : null;
+    if (!rate || rate.mode !== "exhausted" || !rate.resetAt)
+        return "";
+    var reset = Date.parse(rate.resetAt);
+    return !isNaN(reset) && reset > nowMs ? rate.resetAt : "";
+}

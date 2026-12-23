@@ -34,6 +34,7 @@ BACKOFF_CAP_S = 1800
 DEFAULT_RETRY_AFTER_S = 60    # secondary limit reported without Retry-After
 UNKNOWN_RESET_S = 300         # rate limit reported without a reset time
 SLACK_S = 1                   # whole-second clock: absorb tick jitter on interval checks
+CATCH_UP_MIN_S = 600          # catch-up gap floor: max(3 x effective full interval, 10 min)
 
 
 @dataclass(frozen=True)
@@ -228,6 +229,40 @@ def next_poll_at(state: dict, now: datetime, settings: Settings) -> str:
     if due <= now:
         due = plus(now, settings.notifications_interval)
     return iso(due)
+
+
+# --------------------------------------------------------------------------
+# catch-up (suspend, widget not running, or offline)
+#
+# Every tick that ends in contact with GitHub, or in a self-imposed wait
+# (low budget, secondary backoff, exhausted limit), records `expectedTickAt`:
+# the snapshot's nextPollAt, i.e. when the widget plans to tick again. QML
+# skips ticks until then, so a self-imposed wait never looks like a gap.
+# Ticks that fail without contact (offline, signed out, other errors) do not
+# advance it, so an offline stretch measures from the last good tick.
+
+
+def catch_up_threshold(state: dict, now: datetime, settings: Settings) -> int:
+    return max(3 * full_interval(state, now, settings), CATCH_UP_MIN_S)
+
+
+def catch_up_due(state: dict, now: datetime, settings: Settings) -> bool:
+    """The gap since the widget last planned to tick exceeds the threshold.
+
+    Falls back to lastTickAt for states written before expectedTickAt existed.
+    Never on the first run (that poll is a baseline instead).
+    """
+    if not _full(state).get("lastSuccessAt"):
+        return False
+    ref = parse_iso(state.get("expectedTickAt")) or parse_iso(state.get("lastTickAt"))
+    if ref is None:
+        return False
+    return (now - ref).total_seconds() > catch_up_threshold(state, now, settings)
+
+
+def record_tick_end(state: dict, now: datetime, settings: Settings) -> None:
+    """The tick reached GitHub or is waiting on purpose: expect the next one at nextPollAt."""
+    state["expectedTickAt"] = next_poll_at(state, now, settings)
 
 
 # --------------------------------------------------------------------------
