@@ -21,7 +21,7 @@ Widget id `com.jilles.reviewradar` · repo `plasma-reviewradar` · KDE Plasma 6 
 - I get a KDE notification (with a sound) when an item **starts** needing me. "Changed" and "waiting" transitions get their own distinct sound, at most one sound per poll.
 - The popup lists every tracked item grouped by status, with the reason it is there ("CI failing", "Changes requested", "Review requested", …). It opens the item in the browser in one click.
 - I can filter what I see (type, relation, status, reason, repo/org, text) and I can silence whole classes of items (team requests, drafts, excluded repos/orgs, bots).
-- I can mark an item seen, snooze it, mute it, copy its URL or copy its `gh pr checkout` command.
+- I can mark an item seen (or mark it as unseen again to revisit it later), snooze it, mute it, copy its URL or copy its `gh pr checkout` command.
 - The widget never needs a token, never exceeds a small fraction of my GitHub rate limit, and never floods me after a suspend or a first install.
 
 ## User Stories
@@ -48,9 +48,10 @@ Canonical catalog: [Full user stories](_user_stories.md)
    - The tooltip summarizes the counts and the last update time.
    - Click toggles the popup. Middle-click forces a refresh.
 2. **Popup list** (full representation)
-   - Header: counts, refresh, mark-all-seen, filter menu, settings.
+   - Header: counts, refresh, mark-all-seen, sort menu, filter menu, settings.
    - Optional banners for errors, rate limits and hidden-by-filter counts.
    - Three collapsible sections in the fixed order **Needs me → Changed → Waiting on others**.
+   - A sort menu orders the rows **inside** each section (the sections stay fixed): *Priority* (default: reason severity, then most recent update), *Most recent activity* (`updatedAt` descending), *Waiting longest* (`updatedAt` ascending), *Repository (A–Z)* (case-insensitive, then most recent) or *Newest created* (`createdAt` descending, then number descending). Items without the time sort last. The choice persists in `sortOrder` (default `priority`). Sorting runs in QML (`filters.js`) over the snapshot items: no backend call, no API cost.
    - Each row shows the type icon, `owner/repo#number`, the title (wraps to 2 lines), reason chips, a change summary when changed, and the relative update time.
    - The popup grows with content up to 75% of the screen height, then scrolls vertically. It never scrolls horizontally.
 3. **Classification engine** (backend)
@@ -64,7 +65,7 @@ Canonical catalog: [Full user stories](_user_stories.md)
    - **Scope** settings (config page) decide what is tracked at all. Items out of scope are invisible and silent.
    - **View** filters (popup filter menu) only narrow the visible list. They persist, and they are always disclosed by a "N hidden · Clear" banner.
 6. **Item actions**
-   - Open (also marks seen), mark seen, snooze (1 h / 4 h / tomorrow 09:00 / until it changes), copy URL, copy `gh pr checkout <n> -R owner/repo` (PRs only; on a host other than github.com, `gh pr checkout <url>`), mute.
+   - Open (also marks seen), mark seen, mark as unseen (on a seen item), snooze (1 h / 4 h / tomorrow 09:00 / until it changes), copy URL, copy `gh pr checkout <n> -R owner/repo` (PRs only; on a host other than github.com, `gh pr checkout <url>`), mute.
 7. **Hybrid poller**
    - Every 60 s the backend checks the cheap `/notifications` endpoint with an ETag; a 304 costs nothing.
    - The full GraphQL query runs every 3 min, or earlier when notifications show activity on a relevant thread (one that can affect what we track; see Polling and limits). The early run never comes sooner than 60 s after the previous one.
@@ -131,6 +132,12 @@ Each poll fetches these open, non-archived sets for the authenticated account on
   - Any other differing fact (state, checks, mergeable, draft, assignees, an added request, a comment or review by anyone else) is not mine, and then the whole difference counts as today. GitHub data names no actor for merges, closes, pushes, draft flips or assignments, so those always count, also when I did them. Only the latest comment and latest review are known: someone else's review that is followed by mine within one poll interval is hidden behind mine, and a decision change in that interval is attributed to me.
   - The implicit seen keeps `seenAt` (`new_comment` already ignores my own latest activity). Status transitions still follow their own rules: my review on a requested PR moves it needs-me → waiting (`entered_waiting`, which follows the waiting popup and sound settings, off by default).
   - A brand-new item gets `seen fingerprint = current` at baseline (first run), and `changed = true` otherwise. Outside baseline its transition is the entry into its own status (`entered_needs_me` or `entered_waiting`), never `became_changed`, because `changed` was never false. A new waiting PR therefore follows the waiting popup and sound settings (off by default).
+  - **Mark as unseen** (operator adjustment): `act unseen ID…` makes a seen item show as changed again, so the user can come back to it later. It is stored as `pendingChange = {"code": "unseen"}` and counts like any change (changed dot, *Changed* section unless needs-me, `counts.anyChanged`, the icon dot, *Mark all as seen*).
+    - It is silent: the act records the changed marker as already notified, so neither the act nor a later poll sends a popup or plays a sound, whatever the notification settings.
+    - It stays until the item is seen again (open, mark seen, mark all seen, or a KDE notification's *Open*). An unchanged fingerprint never clears it.
+    - A later change by someone else is named as usual ("CI: passing → failing") instead of "Marked as unseen", and the item stays changed. Because `changed` was already true, it is not a new `became_changed` edge (no changed popup or sound), exactly as for an item that changes twice before being seen; a needs-me reason it gains still notifies.
+    - My own comment or review after the mark is an implicit seen (the rule above) and clears the mark too: acting on the item on GitHub is revisiting it.
+    - `seenAt` is kept, so it does not revive `new_comment` or `assigned`. A merged or closed item, or one that already carries a pending change, is changed until seen anyway: `unseen` leaves it as it is.
   - The change summary names the first differing field in human words ("CI: running → failing", "Approved", "New comment by @alice", "Merged"). It compares the current facts with the facts stored at the last seen (`seenFacts`). When no coded field differs (for example only the assignees changed), or no seen facts exist, the summary is `updated` ("Updated").
 - **Section placement**: `needs_me` → *Needs me* section (with a changed dot on the row if changed); otherwise changed → *Changed* section; otherwise → *Waiting on others*.
 - **Closed or merged lifecycle**: when a tracked item leaves every search result, the backend fetches it by node id. The lookup also returns `author`, `reviewRequests` and `assignees`, so relations are decided from the item itself, never from its absence in search. Absence is ignored for relations reported as `truncated`.
@@ -158,7 +165,7 @@ Each poll fetches these open, non-archived sets for the authenticated account on
   - The sound plays even if that class has no popup.
   - Per-status sound settings:
     - enabled (default on for needs me and changed, **off for waiting**, so the many PRs agents open do not each play a sound);
-    - source: theme event id or a custom file;
+    - source: theme event id or a custom file. The settings picker lists every sound of the installed sound themes (`radar.py list-sounds`: `sounds/<theme>/stereo/*.{oga,ogg,wav,flac}` across `XDG_DATA_HOME` then `XDG_DATA_DIRS`, the KDE theme from `kdeglobals` `[Sounds] Theme` and what its `index.theme` inherits first, then `ocean`, then `freedesktop`; deduplicated by file name, the first theme winning). A listed sound is stored as `event:<id>` when the player can resolve the id (the KDE theme chain or `freedesktop`: canberra follows the GTK sound theme, which Plasma keeps in sync), else as `file:<path>`, so playback stays the existing canberra path. *Custom file…* opens the file dialog in the current custom file's folder, else the theme's `stereo` folder, else `/usr/share/sounds`;
     - defaults `message-attention` (needs me), `message-new-instant` (changed), `message-sent-instant` (waiting).
 - **Summaries** (coalesced and catch-up) count only the classes whose popups are enabled. When no class in the poll has popups enabled, no summary popup is sent; the sound rule still applies.
 - **Do Not Disturb**: when `org.freedesktop.Notifications` reports `Inhibited = true`, no sound plays. Popups are still sent; Plasma keeps them in history.
@@ -250,7 +257,7 @@ None blocking. Assumptions taken where the interview did not decide are listed i
 
 The plasmoid is a thin QML front end over a stateful Python stdlib backend, `contents/code/radar.py`.
 
-- QML runs the backend through the `executable` engine of `P5Support.DataSource`. The calls are `radar.py poll`, `radar.py act` and `radar.py check-sound`. QML renders the JSON snapshot the backend prints.
+- QML runs the backend through the `executable` engine of `P5Support.DataSource`. The calls are `radar.py poll`, `radar.py act`, `radar.py check-sound` and `radar.py list-sounds`. QML renders the JSON snapshot the backend prints.
 - The backend owns everything with rules:
   - talking to `gh` (REST `/notifications` with ETag, plus one GraphQL query with aliased searches);
   - classification;
@@ -282,7 +289,7 @@ Trade-offs:
 ## Developer Experience
 
 - [Developer experience contract](_dx.md):
-  - the `radar.py` CLI (`poll`, `act`, `check-sound`, `state`), its snapshot JSON schema and error codes;
+  - the `radar.py` CLI (`poll`, `act`, `check-sound`, `list-sounds`, `state`), its snapshot JSON schema and error codes;
   - the KConfigXT keys;
   - the `RADAR_GH`, `RADAR_STATE_DIR` and `RADAR_NOW` test hooks;
   - the `pw` workflow commands.
@@ -310,7 +317,7 @@ Trade-offs:
   3. Under the lock again: re-read the state (an `act` may have written meanwhile), merge only GitHub-derived fields (`node`, fingerprints, rate, ETag), run `Classifier`, then `Differ` against the state just read, write atomically. Release.
   4. Print the snapshot.
   - Delivery is **at most once**: transitions are marked `notified` in step 3. If QML discards the output (stale `seq`, crash), those popups are lost rather than repeated.
-- **Act** (Python): `act` verbs take the lock, change only user fields (seen, snooze, mute), reclassify from the persisted `node` and print a cache snapshot. They never call the network, so they return at once.
+- **Act** (Python): `act` verbs take the lock, change only user fields (seen, unseen, snooze, mute), reclassify from the persisted `node` and print a cache snapshot. They never call the network, so they return at once.
 - **GhClient**: runs `gh api` subprocesses with a 20 s timeout.
   - REST: `gh api -i notifications -H "If-None-Match: <etag>"`. It parses the HTTP status line, because `gh` exits 1 on 304.
   - GraphQL: `gh api graphql -F query=@<file>` (`-F`, since `-f` does not read files) with aliased `search` blocks and a `rateLimit { cost remaining resetAt }` block.
@@ -330,10 +337,10 @@ External: GitHub REST and GraphQL through `gh`; the freedesktop notifications se
 - `contents/ui/*.qml` never parses GitHub data and never decides status. It consumes only the snapshot schema (`_dx.md`).
 - `contents/code/radar.py` is the single backend entry point. Supporting modules live beside it in `contents/code/radar/` as a stdlib package:
   - `gh.py`, `classify.py`, `diff.py`, `state.py`, `query.graphql`, `dnd.py`;
-  - `poller.py` (two-phase poll, `act`, snapshot), `schedule.py` (tick plan, rate modes, catch-up), `settings.py` (clamping, `scopeHash`), `sound.py` (`check-sound`), `clock.py` (`RADAR_NOW`).
+  - `poller.py` (two-phase poll, `act`, snapshot), `schedule.py` (tick plan, rate modes, catch-up), `settings.py` (clamping, `scopeHash`), `sound.py` (`check-sound`, `list-sounds`), `clock.py` (`RADAR_NOW`).
 - The QML helpers are pure `.pragma library` files with no Qt calls, each covered by Qt Quick Test:
   - `contents/ui/labels.js`: wording (reason, change, error, summary, popup texts via `i18n`/`i18np`, times via `Qt.locale()`);
-  - `contents/ui/filters.js`: view filters and search;
+  - `contents/ui/filters.js`: view filters, search and the in-section sort;
   - `contents/ui/command.js`: the `shq()` quoting, every backend and sound command line, the `--settings` JSON, `seq` ordering, the tick gate and the checkout command;
   - `contents/ui/configpages.js`: settings-page helpers (state command, API-usage hint, sound picker model).
 - Only `gh.py` runs `gh`. Only `dnd.py` runs `qdbus6`. `classify.py` and `diff.py` have no I/O.
@@ -436,7 +443,7 @@ State file `${XDG_STATE_HOME:-~/.local/state}/reviewradar/<host>-<login>-<instan
       "pendingChange": null, "inScope": true, "lastPresentAt": "2026-12-23T17:58:00Z",
       "node": { "kind": "pr", "repo": "acme/api", "number": 41, "title": "…", "url": "…",
                 "author": { "login": "alice", "type": "User" }, "isDraft": false, "state": "OPEN",
-                "updatedAt": "2026-12-23T18:01:12Z", "reviewDecision": "REVIEW_REQUIRED",
+                "createdAt": "2026-12-01T09:12:00Z", "updatedAt": "2026-12-23T18:01:12Z", "reviewDecision": "REVIEW_REQUIRED",
                 "checks": "FAILURE", "mergeable": "MERGEABLE",
                 "reviewRequests": [{ "type": "User", "login": "octocat" }], "assignees": [],
                 "latestComment": { "login": "alice", "type": "User", "at": "2026-12-23T17:10:00Z" },
@@ -453,10 +460,11 @@ State file `${XDG_STATE_HOME:-~/.local/state}/reviewradar/<host>-<login>-<instan
 - `items.<id>.snooze {until: ISO|null, untilChange: STRING|null, facts?: OBJECT}` — `untilChange` holds the fingerprint at snooze time, and `facts` (until-change only) the facts behind it, so the return names what changed.
 - `items.<id>.muted BOOL`.
 - `items.<id>.terminal "MERGED"|"CLOSED"|null` — set when the item has left the search results and the node lookup reports it closed. The entry is deleted on seen.
-- `items.<id>.pendingChange {code, …}|null` — a change kept until seen: `reopened` when a terminal item returns to search, or the snooze-end change when a poll settles an expired snooze. Cleared on seen and on baseline.
+- `items.<id>.pendingChange {code, …}|null` — a change kept until seen: `reopened` when a terminal item returns to search, the snooze-end change when a poll settles an expired snooze, or `unseen` when the user marks the item as unseen. Cleared on seen and on baseline.
 - `items.<id>.inScope BOOL|null` — the scope result at the last evaluation. It drives baseline entry on scope widening.
 - `items.<id>.lastPresentAt ISO|null` — the last full query that returned the item. It drives the 30-day retention.
 - `items.<id>.node` — the normalized classifier input: every field `classify` and the snapshot need. Cache ticks, `act` and error snapshots are built from it alone, with the same item shape as a `graphql` snapshot.
+- `items.<id>.node.createdAt ISO|null` — when the PR or issue was created on GitHub (a scalar of the item fragments, so the query cost is unchanged). It feeds only the *Newest created* sort; it is not a fingerprint fact, so it never makes an item changed. Older state files lack it until the next full query refreshes the node.
 - `items.<id>.node.assignedAt ISO|null` — set when the item enters the `assigned` relation and kept while it stays. The `assigned` reason holds while it is newer than `seenAt`.
 - `items.<id>.orphanSince ISO|null` — tombstone start for items hidden because no relation applies (deleted after 3 days).
 - `seq INT` — monotonic snapshot counter; `scopeHash STRING` — hash of the scope settings, committed only by a successful full query; `full.lastManualAt ISO` — enforces the 10 s manual-refresh minimum.
@@ -517,7 +525,7 @@ Not applicable: a standalone plasmoid with no extension points. Checked: no noti
 ## Agent Manageability Plan
 
 - `radar.py poll --json` and `radar.py state --json` let an agent inspect exactly what the widget sees and why: reasons, fingerprints, rate budget and next poll.
-- `radar.py act seen|snooze|mute|unmute|reset` repairs or prunes state without the UI.
+- `radar.py act seen|seen-all|unseen|snooze|mute|unmute|reset` repairs or prunes state without the UI.
 - `pw logs`, `pw check`, `pw preview`, `pw apply` from the kde-widgets plugin operate the widget.
 - Errors are deterministic codes (`_dx.md` Errors).
 

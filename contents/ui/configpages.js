@@ -8,7 +8,8 @@
 // rate.lastCost (_spec.md Polling and limits).
 var DEFAULT_FULL_COST = 14;
 
-// Theme sounds offered by the source picker (all present in the Ocean theme).
+// Theme sounds offered by the source picker until `radar.py list-sounds` answers
+// (or when it finds none); all present in the Ocean theme.
 var THEME_SOUNDS = [
     "message-attention", "message-new-instant", "message-sent-instant", "message-highlight",
     "message-new-email", "dialog-information", "dialog-warning", "completion-success",
@@ -35,6 +36,11 @@ function checkSoundCommand(script, source, cls) {
     var parsed = parseSource(source, cls);
     var arg = parsed.kind === "file" ? "--file " + Command.shq(parsed.value) : "--event " + Command.shq(parsed.value);
     return "python3 " + Command.shq(script) + " check-sound " + arg;
+}
+
+// `radar.py list-sounds`: the system theme sounds for the picker (no network).
+function listSoundsCommand(script) {
+    return "python3 " + Command.shq(script) + " list-sounds";
 }
 
 // Parsed stdout of a one-shot executable run, or null (non-zero exit, bad JSON).
@@ -110,20 +116,47 @@ function baseName(path) {
     return text.slice(text.lastIndexOf("/") + 1);
 }
 
-// Picker entries for the current source: the theme sounds (plus a hand-edited
-// event id not in the list), the current custom file, then "Custom file…".
-// Each entry is {kind: "event"|"file"|"custom", value}.
-function soundOptions(source, cls) {
+// Picker entries for the current source: the system theme sounds (`sounds`,
+// the list-sounds entries [{id, source}], or THEME_SOUNDS while that list is
+// empty), then the current source when it is none of them (a hand-edited event
+// id or a custom file), then "Custom file…". Each entry is
+// {kind: "event"|"file"|"custom", value, id?}; `id` names a theme sound, so a
+// theme sound stored as a file still reads as its name.
+function soundOptions(source, cls, sounds) {
     var current = parseSource(source, cls);
+    var themed = sounds && sounds.length > 0 ? sounds
+        : THEME_SOUNDS.map(function (id) { return { id: id, source: eventSource(id) }; });
     var out = [];
-    for (var i = 0; i < THEME_SOUNDS.length; ++i)
-        out.push({ kind: "event", value: THEME_SOUNDS[i] });
-    if (current.kind === "event" && THEME_SOUNDS.indexOf(current.value) < 0)
-        out.push({ kind: "event", value: current.value });
-    if (current.kind === "file")
-        out.push({ kind: "file", value: current.value });
+    for (var i = 0; i < themed.length; ++i) {
+        var entry = themed[i] || {};
+        var option = parseSource(entry.source, cls);
+        option.id = String(entry.id || "");
+        if (option.id === "" || optionSource(option) !== String(entry.source))
+            continue; // malformed list entry (parseSource fell back to the default)
+        out.push(option);
+    }
+    if (optionIndex(out, source, cls) < 0)
+        out.push(current.kind === "event" ? { kind: "event", value: current.value, id: current.value }
+                                          : { kind: "file", value: current.value });
     out.push({ kind: CUSTOM, value: "" });
     return out;
+}
+
+// Source stored for a picker entry ("event:<id>" or "file:<path>"), or "" for "Custom file…".
+function optionSource(option) {
+    if (!option || option.kind === CUSTOM)
+        return "";
+    return option.kind === "file" ? fileSource(option.value) : eventSource(option.value);
+}
+
+// Folder the custom file dialog opens in, as a file:// URL: the current custom
+// file's folder, else the sound theme folder from list-sounds, else /usr/share/sounds.
+function dialogFolder(source, cls, themeFolder) {
+    var current = parseSource(source, cls);
+    var dir = current.kind === "file" ? current.value.slice(0, current.value.lastIndexOf("/")) : "";
+    if (!dir)
+        dir = themeFolder ? String(themeFolder) : "/usr/share/sounds";
+    return "file://" + encodeURI(dir);
 }
 
 // Index of the current source in soundOptions(source, cls).

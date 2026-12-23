@@ -126,6 +126,16 @@ class FingerprintAndBots(unittest.TestCase):
         b = classify_one(node(title="Two"))
         self.assertEqual(a.fingerprint, b.fingerprint)
 
+    def test_ut122_created_at_carried_never_a_fact(self):
+        """UT-122: createdAt reaches the Item (popup sort) but is no fact: a different createdAt keeps the
+        fingerprint and the facts identical."""
+        a = classify_one(node(created="2026-12-01T09:00:00Z"))
+        b = classify_one(node(created="2026-11-02T09:00:00Z"))
+        self.assertEqual((a.created_at, b.created_at), ("2026-12-01T09:00:00Z", "2026-11-02T09:00:00Z"))
+        self.assertEqual((a.fingerprint, a.facts), (b.fingerprint, b.facts))
+        self.assertNotIn("createdAt", a.facts)
+        self.assertEqual(classify_one(node(created=None)).created_at, "")
+
     def test_ut017_bot_comment(self):
         """UT-017: Bot comment -> no new_comment, but the fingerprint changes."""
         before = classify_one(node(author=LOGIN, checks="PENDING", comment=("alice", "2026-12-23T10:00:00Z")),
@@ -204,6 +214,7 @@ class Normalize(unittest.TestCase):
         self.assertEqual(pr["checks"], "SUCCESS")
         self.assertEqual(pr["reviewRequests"], [{"type": "Team", "login": "acme/platform"}])
         self.assertEqual(pr["latestReview"], {"login": "coderabbitai", "type": "Bot", "at": "2026-12-23T17:10:00Z"})
+        self.assertEqual(pr["createdAt"], "2026-12-05T09:00:00Z")
         issue = normalize(raw["I_kwDOAbc302"])
         self.assertEqual((issue["kind"], issue["assignees"], issue["checks"]), ("issue", [LOGIN], None))
         self.assertEqual(facts_of(issue)["lastComment"], "coderabbitai@2026-12-23T15:00:00Z")

@@ -37,7 +37,9 @@ A KDE Plasma 6 widget. It follows your system theme, colors, fonts, icons and lo
 - **Notifications and sound.** By default you get a KDE notification when an
   item starts needing you. Changed and waiting items can notify too. At most
   one sound plays per check, chosen by priority, and each class has its own
-  sound (theme sound or custom file). Do Not Disturb silences the sound.
+  sound: pick any installed system sound (your KDE sound theme, Ocean and
+  freedesktop are listed) and preview it, or choose a custom file. Do Not
+  Disturb silences the sound.
   There is no burst of notifications on first run, and you get one "While you
   were away" summary after a suspend or an offline gap.
 - **Filters and search.** Scope settings decide what is tracked at all:
@@ -45,8 +47,12 @@ A KDE Plasma 6 widget. It follows your system theme, colors, fonts, icons and lo
   whose comments count as human. The filter menu narrows the list by type,
   relation, status, reason or repository, and a banner always says how many
   items it hides. A search box matches title, `owner/repo#number` or author.
+- **Sorting.** The sort menu orders the rows inside each section (the
+  sections stay fixed): by priority (the default), most recent activity,
+  waiting longest, repository A–Z, or newest created. It is remembered.
 - **Item actions**: open in the browser (marks it seen), mark seen, mark all
-  seen, snooze (1 h, 4 h, tomorrow 09:00, or until it changes), mute (unmute
+  seen, mark as unseen (the item shows as changed again until you see it,
+  without a notification), snooze (1 h, 4 h, tomorrow 09:00, or until it changes), mute (unmute
   from the *Muted* settings page), copy the URL, and copy
   `gh pr checkout <n> -R owner/repo`.
 - **Light on the API rate limit.** Every 60 s it asks GitHub's notifications

@@ -18,8 +18,8 @@ import time
 
 from . import SCHEMA, clock, dnd, gh, schedule
 from .classify import normalize
-from .diff import (DiffResult, Fetched, absent_ids, apply_mute, apply_seen, apply_snooze, empty_events, merge_poll,
-                   reconcile)
+from .diff import (DiffResult, Fetched, absent_ids, apply_mute, apply_seen, apply_snooze, apply_unseen, empty_events,
+                   merge_poll, reconcile)
 from .schedule import TickPlan, plan_tick  # noqa: F401  (scheduling lives in schedule.py)
 from .settings import Settings
 from .sound import resolve_sound, source_for
@@ -337,7 +337,7 @@ def _known_login(host: str, instance: str) -> str:
 
 def act(host: str, instance: str, settings: Settings, verb: str, ids=(), except_ids=(),
         snooze: str | None = None) -> dict:
-    """seen | seen-all | snooze (one id, `snooze` kind) | mute | unmute (one id)."""
+    """seen | seen-all | unseen | snooze (one id, `snooze` kind) | mute | unmute (one id)."""
     now = clock.now()
     dnd_on = dnd.inhibited()
     try:
@@ -354,6 +354,8 @@ def act(host: str, instance: str, settings: Settings, verb: str, ids=(), except_
             updated, unknown = apply_snooze(current.state, ids[0], snooze, now)
         elif verb in ("mute", "unmute"):
             updated, unknown = apply_mute(current.state, ids[0], verb == "mute")
+        elif verb == "unseen":
+            updated, unknown = apply_unseen(current.state, ids)
         else:
             if verb == "seen":
                 targets = list(ids)

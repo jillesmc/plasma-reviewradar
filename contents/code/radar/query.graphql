@@ -37,7 +37,7 @@ fragment SearchPage on SearchResultItemConnection {
 fragment Actor on Actor { __typename login }
 
 fragment PrFields on PullRequest {
-  id number title url isDraft state updatedAt
+  id number title url isDraft state createdAt updatedAt
   repository { nameWithOwner }
   author { ...Actor }
   reviewDecision
@@ -62,7 +62,7 @@ fragment PrFields on PullRequest {
 }
 
 fragment IssueFields on Issue {
-  id number title url state updatedAt
+  id number title url state createdAt updatedAt
   repository { nameWithOwner }
   author { ...Actor }
   assignees(first: 20) { nodes { login } }

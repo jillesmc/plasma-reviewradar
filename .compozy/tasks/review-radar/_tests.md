@@ -60,6 +60,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-008.EC-4 | Seen during a running poll is kept | UT-104 | IT-022 | — |
 | US-009 | Mark all seen except filtered | UT-026 | IT-007 | E2E-005 |
 | US-009.EC-1 | Disabled when nothing changed | — | — | E2E-004 |
+| Mark as unseen (ADJUST1) | Seen item shows changed again, silently, until seen; own action clears it | UT-117, UT-118, UT-119, UT-120 | IT-027 | E2E-004 |
 | US-010 | Width 30gu, 75% max height, vertical scroll only | — | — | E2E-002 |
 | US-010.EC-1 | Left vertical panel placement | — | — | E2E-002 |
 | US-010.EC-2 | Header/banners pinned on small screen | — | — | E2E-002 (viewer `--size 460x700`) |
@@ -90,6 +91,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-018 | Default sounds, per-class source, test button | UT-036 | IT-010 | E2E-010 |
 | US-018.EC-1 | Missing custom file → default + message | UT-037 | IT-010 | E2E-010 |
 | US-018.EC-2 | No player → controls disabled | — | IT-010 | E2E-010 |
+| US-018 (system sounds, ADJUST1) | Picker lists the installed theme sounds; dialog starts in the theme folder | UT-124, UT-125, UT-126, UT-127 | IT-028 | E2E-010 |
 | US-019 | One sound, priority | UT-036 | — | — |
 | US-019.EC-1 | Disabled class falls through | UT-038 | — | — |
 | US-020 | DND: no sound, popup still sent | UT-039 | IT-011 | E2E-009 |
@@ -105,6 +107,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-024 | Persisted filters + hidden banner | — | — | E2E-005 |
 | US-024.EC-1 | Active filter, nothing hidden → no banner | UT-062 | — | E2E-005 |
 | US-025 | Text search fields, case-insensitive | UT-063 | — | E2E-005 |
+| Popup sort (ADJUST1) | Five orders inside fixed sections; createdAt carried, never a fact | UT-122, UT-123 | IT-001 (createdAt, cost) | E2E-005 |
 | US-025.EC-1 | Search not persisted | — | — | E2E-005 |
 | US-026 | Snooze options, hidden, return as changed | UT-052, UT-053 | IT-008 | E2E-012 |
 | US-026.EC-1 | Until-change returns on change (never on my own comment) | UT-054 | — | — |
@@ -131,7 +134,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-035.EC-1 | Hand-edited interval clamped | UT-087 | — | E2E-011 |
 | StateStore | Locking, atomic write, two-phase merge | UT-072, UT-073, UT-104 | IT-021, IT-022 | — |
 | Snapshot contract | cache/act items equal graphql items; 25 s deadline | — | IT-023, IT-024 | — |
-| labels.js / command builder | Codes → i18n text; shq quoting; seq ordering | UT-105, UT-106, UT-107 | — | — |
+| labels.js / command builder | Codes → i18n text; shq quoting; seq ordering; unseen wording and command | UT-105, UT-106, UT-107, UT-121 | — | — |
 | Differ | anyChanged count; catch-up vs backoff; summaries follow notify | UT-108, UT-102, UT-103 | — | — |
 | gh client | `-F` query file; 403 precedence | UT-109, UT-110 | — | — |
 | Safety invariant 2 | QML single-flight | — | — | E2E-014 |
@@ -162,6 +165,19 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 - **UT-044** (happy): draft PR with `include_drafts=True` → `is_draft=True`. Team-only request with `include_team_requests=True` → reason `team_review`, `teams=["acme/platform"]`.
 - **UT-045** (state): `in_scope` — draft with `include_drafts=False` → `False`. Team-only with `include_team_requests=False` → `False`. Assigned-only with `include_assigned=False` → `False`.
 - **UT-046** (happy): query builder — `excluded_repos=["acme","acme/legacy"]` → every query string ends with `archived:false -org:acme -repo:acme/legacy`. Six aliases are present: `authored`, `direct`, `team`, `reviewed`, `issues`, `assigned`.
+
+### Classifier additions
+
+- **UT-122** (boundary): two nodes differing only in `createdAt` → identical fingerprint and facts, `createdAt` not in the facts; `Item.created_at` carries the value (`""` when missing). `normalize` keeps `createdAt` from the recorded GraphQL node.
+
+### Sound themes (Spec: Business Rules › Notifications and sound › source; `_dx.md` `list-sounds`)
+
+All with a temporary fake XDG tree (`tests/test_sound.py`), never the real `/usr/share`.
+
+- **UT-124** (happy): no KDE theme → themes `ocean, freedesktop`; ids deduplicated (theme order, then `XDG_DATA_HOME` before `XDG_DATA_DIRS`: a user `bell.ogg` beats the system `bell.oga`), sorted; `.license` and non-sound files skipped; every source `event:<id>`; `folder` = the first `ocean/stereo`.
+- **UT-125** (state): `kdeglobals` `[Sounds] Theme=mine` with `Inherits=ocean` → `mine, ocean, freedesktop`, mine's files win, ocean ids stay `event:` (inherited), folder = mine's `stereo`. `Theme=other` without inherits → ocean-only sounds are `file:<path>`, freedesktop ids stay `event:`.
+- **UT-126** (error): `Theme=../../etc` is ignored; no sound folders at all → `sounds=[]`, `folder=null`.
+- **UT-127** (happy): `configpages.js` — `soundOptions(source, cls, sounds)` lists the list-sounds entries (an `event:` or `file:` source, with its id), drops malformed entries, keeps a stored source missing from the list, ends with *Custom file…*; an empty list falls back to `THEME_SOUNDS`; `optionSource()` round-trips; `dialogFolder()` → the custom file's folder (URL-encoded), else the theme folder, else `/usr/share/sounds`; `labels.js` `soundEventText("phone-incoming-call")` → `"Phone incoming call"`.
 
 ### Differ / Notifier (Spec: Implementation Design › Core Interfaces, `diff`)
 
@@ -205,6 +221,10 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 - **UT-113** (happy): after my review was absorbed, bob comments → `changed=True`, `change={"code":"comment","login":"bob"}`, `entered_needs_me:new_comment`, sound `needs_me`; checks go `FAILURE` instead → `became_changed` `checks`, sound `changed`. My review plus a checks change in the same poll → not absorbed, summary `checks passing → failing`.
 - **UT-114** (boundary): `own_change_only` — my comment → True; my review + decision move + my request removed → True; team request removed with `team_requested` → True. False for: decision move without my review, my comment + decision move, bob's request removed, an added request, a team removed without `team_requested`, checks moved, someone else's comment, nothing moved, no seen facts, empty login.
 - **UT-115** (state, R1-005): an `acme/legacy` item is excluded (absent from search, never looked up) and closes; the exclusion is removed and a cache tick and an `act` evaluate first → it stays hidden, `inScope=False`, `scopeHash` kept, no events; the next full query looks it up `CLOSED` → baselined: no popups, no sound, no summary, row `changed` / `closed`; the poll after it → no transitions.
+- **UT-117** (state): `apply_unseen` on a seen waiting PR → `changed=True`, `change={"code":"unseen"}`, section `changed`, `counts.changed=1`, `anyChanged=1`, no transition; two polls on the same data with every popup and sound on → no transitions, no popups, `sound=None`, still `unseen`; `seen` → not changed, section `waiting`, `pendingChange=None`.
+- **UT-118** (state): `apply_unseen` on a needs-me item → stays in `needs_me` with its reasons and the changed flag; `seenAt` unchanged; the next poll → no transition, no sound.
+- **UT-119** (state): after `unseen`, my own comment → implicit seen: `changed=False`, `pendingChange=None`, `seenFingerprint=fingerprint`, no transition. Checks `SUCCESS → FAILURE` instead → `change={"code":"checks","from":"passing","to":"failing"}`, still changed, no `became_changed`; `seen` clears it.
+- **UT-120** (boundary): unknown id → returned as unknown; a merged item keeps `change=merged`; an existing `pendingChange` (`reopened`) is kept; a muted item marked unseen then unmuted → returns as `unseen` with no transition and no sound.
 - **UT-108** (happy): one needs-me item with `changed=True` and one changed waiting item → `counts.changed=1` (section), `counts.anyChanged=2`.
 - **UT-040** (happy): `counts` from visible items. 120 needs-me → `counts.needs_me=120` (the QML label caps at `99+`, see E2E-001).
 - **UT-041** (state): needs-me item snoozed → `counts.needs_me` excludes it. `counts.snoozed=1`.
@@ -224,6 +244,8 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 - **UT-065** (happy): host `ghe.acme.io` → `gh pr checkout https://ghe.acme.io/acme/api/pull/41`.
 - **UT-105** (happy): `labels.js` — `reasonText({code:"new_comment",login:"alice"})` → `"New comment by @alice"`; `changeText({code:"checks",from:"running",to:"failing"})` → `"CI: running → failing"`; `summaryTitle({kind:"coalesced",counts:{needs_me:5}})` → `"5 items need you"` (via `i18np`); unknown code → the code itself, never empty.
 - **UT-106** (error): command builder — a custom sound path `/home/u/My Sounds/it's.oga` and an exclusion list are passed through `shq()`; the built command, split by a POSIX shell, yields exactly the original strings.
+- **UT-121** (happy): `labels.js` — `seenToggleText(true)` → `"Mark seen"`, `seenToggleText(false)` → `"Mark as unseen"`, `changeLine({code:"unseen"})` → `"Marked as unseen"` (no `Changed:` prefix); command builder — `actCommand(…, "unseen", ["PR_a", "I_b'c $(x)"])` splits back to `… unseen PR_a "I_b'c $(x)"`; an unknown verb builds `""`.
+- **UT-123** (happy): `Filters.sorted(items, order)` over 2 needs-me, 1 changed and 4 waiting items → sections stay `needs_me → changed → waiting` for every order; *priority* keeps the snapshot order; *recent* / *oldest* order by `updatedAt` with a missing time last; *repo* is case-insensitive (`Acme/api` < `acme/web`), then most recent; *created* orders by `createdAt` descending, ties by number descending, missing last. An unknown order reads as `priority`; `apply(…, "recent")` sorts the visible list and leaves the input untouched. `labels.js` — `sortText()` for the five orders, `sortButtonText("oldest")` → `"Sort: Waiting longest"`.
 - **UT-107** (ordering): `shouldApply(lastSeq=318, snapshotSeq=317)` → `false`; `319` → `true`; first snapshot (`lastSeq=-1`) → `true`.
 
 ### Poller scheduling and rate limits (Spec: System Architecture › Poller; Business Rules › Polling and limits)
@@ -262,15 +284,17 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 
 All of these run `python3 contents/code/radar.py …` as a subprocess with `RADAR_GH=tests/fake_gh.py`, a temp `RADAR_STATE_DIR` and a fixed `RADAR_NOW`.
 
-- **IT-001**: first `poll --instance 42 --settings '{}'` with fixture `scenario_mixed` (2 needs-me, 1 changed-capable, 6 waiting) → exit 0; JSON `events.baseline=true`, `counts.needs_me=2`, `items[0].reasons=[{"code":"review_requested"}]`.
+- **IT-001**: first `poll --instance 42 --settings '{}'` with fixture `scenario_mixed` (2 needs-me, 1 changed-capable, 6 waiting) → exit 0; JSON `events.baseline=true`, `counts.needs_me=2`, `items[0].reasons=[{"code":"review_requested"}]`; every item carries `createdAt` (from the fixture) and `rate.lastCost` stays the recorded 14 (a scalar adds no query cost).
 - **IT-002**: baseline poll, then a poll with fixture `scenario_rerequest` (a PR moves from `reviewed` to `direct`) → `events.popups[0].reason.code="review_requested"`, `events.sound="needs_me"`.
 - **IT-003**: the third poll 60 s later, where the fake serves `304` for notifications and the full query is not due → `source="cache"`, `notifications="304"`, `events.popups=[]`, and the fake's call log has no `graphql` invocation.
 - **IT-004**: a tracked PR is absent from the search, and the `nodes` fixture returns `MERGED` → the item is in `items` with `terminal="MERGED"`. Then `act seen <id>` → the item is gone from the output. A second absent id with `nodes` → `null` is gone without a transition.
 - **IT-005**: write a garbage state file → `poll` → exit 0, `events.baseline=true`, a `*.corrupt-*` file exists. Then set `RADAR_NOW` 45 min later with changes → `events.summary.kind="catch_up"`.
 - **IT-006**: `act seen PR_kwDOAbc777` → output `items` entry `changed=false`. The state file has `seenFingerprint` equal to `fingerprint`.
 - **IT-007**: `act seen-all --except PR_kwDOAbc123` → only that item keeps `changed=true`.
+- **IT-027**: after a baseline with every popup and sound on, `act unseen <waiting id> <needs-me id>` → both `changed=true`, the waiting one `change={"code":"unseen"}` in section `changed`, the needs-me one stays in `needs_me`; `counts.anyChanged=2`; no events; the state has `pendingChange={"code":"unseen"}` and `changed` in `notified`. Two full polls on the same data → no popups, no summary, `sound=null`, still `unseen`. `act seen` → not changed, `pendingChange=null`. Unknown id → `warnings=["unknown_item"]`; no id → exit 2.
 - **IT-008**: `act snooze <id> --for 1h` → absent from `items`, present in `silenced.snoozed`. A poll at `RADAR_NOW+1h` → visible again, `change.code="snooze_ended"`. `act mute <id>` → in `silenced.muted`. `act unmute <id>` → visible.
 - **IT-009**: fake in mode `offline` after a good poll → exit 0, `ok=false`, `error.code="offline"`, `items` equal to the previous items, `counts` preserved. Fake in mode `unauth` → `error.code="gh_unauthenticated"` and `message` contains `github.com`.
+- **IT-028**: `radar.py list-sounds` with a temp `XDG_DATA_HOME`/`XDG_DATA_DIRS`/`XDG_CONFIG_HOME` → exit 0, keys `theme`, `themes`, `folder`, `sounds`; 5 deduplicated sounds, each `{id, theme, file, source}`.
 - **IT-010**: `check-sound --event message-attention` with PATH holding a fake `canberra-gtk-play` → `available=true`. With PATH lacking it → `available=false`. `--file /nope.oga` → `fileOk=false`.
 - **IT-011**: `RADAR_DND=1` with a needs-me transition → popups present, `sound=null`, `dnd=true`. Unset `RADAR_DND` with `qdbus6` absent from PATH → `dnd=false`.
 - **IT-012**: poll as `octocat` (fake `gh auth status`), then the fake switches to `alice` → the second poll has `events.baseline=true`, `account="alice"`, and both `github.com-octocat-42.json` and `github.com-alice-42.json` exist.
@@ -315,6 +339,7 @@ These are manual, scripted checklists run with the kde-widgets plugin. "Fixture 
 - **E2E-004**:
   - Click a needs-me row → the browser opens the URL and the row leaves *Needs me* or loses its dot.
   - Space on a changed row → its dot clears and the icon's dot updates without waiting for a poll.
+  - Row menu on a seen row → *Mark as unseen* → the row shows the dot and "Marked as unseen", the icon dot appears, and no notification or sound follows; *Mark seen* on it clears it.
   - With nothing changed, *Mark all as seen* is disabled and shows the tooltip "Nothing to mark".
 - **E2E-012**:
   - Row menu → Snooze 1 hour → the row disappears and the footer shows "1 snoozed".
@@ -328,6 +353,7 @@ These are manual, scripted checklists run with the kde-widgets plugin. "Fixture 
 - **E2E-005**: fixture preview `scenario_mixed`:
   - Filter Type=Issues → only issues show, the banner reads "N hidden by filters · Clear", and the section counts read `visible/total`.
   - Restart the viewer → the filter is still applied.
+  - Sort button → *Repository (A–Z)* → rows reorder inside each section only, the item is checked, the tooltip reads "Sort: Repository (A–Z)"; after a restart the order is kept.
   - Clear → everything shows and the banner is gone.
   - Type `retry` → matching rows only. Close and reopen the popup → the search is empty.
   - Filter Repo=acme where all items are acme → no banner, and the filter button shows its active dot.
@@ -357,7 +383,8 @@ These are manual, scripted checklists run with the kde-widgets plugin. "Fixture 
   - Turn DND on and repeat → no sound, and the notification is in history.
 - **E2E-010**: Settings → Notifications:
   - Test for each class plays its sound.
-  - Custom file → Test plays it.
+  - The source list shows the installed theme sounds (dozens on a stock Plasma: Ocean plus freedesktop), and picking one then Test plays it.
+  - Custom file… → the dialog opens in the sound theme folder (`/usr/share/sounds/ocean/stereo`); pick a file → Test plays it.
   - Rename the file → "File not found", and Test plays the default.
   - With PATH lacking `canberra-gtk-play` (viewer started with a reduced PATH) → the controls are disabled with "Install libcanberra to enable sounds".
 - **E2E-011**:

@@ -10,7 +10,8 @@ from helpers import LOGIN, node
 
 from radar.clock import iso, parse_iso
 from radar import schedule
-from radar.diff import (Fetched, Transition, absent_ids, apply_mute, apply_seen, apply_snooze, build_events,
+from radar.diff import (Fetched, Transition, absent_ids, apply_mute, apply_seen, apply_snooze, apply_unseen,
+                        build_events,
                         describe_change, merge_poll, own_change_only, reconcile, tomorrow_morning)
 from radar.settings import Settings, scope_hash
 from radar.state import empty_state
@@ -806,3 +807,93 @@ class SnoozeAndMute(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def act_unseen(state, ids, now, settings=S):
+    updated, unknown = apply_unseen(state, ids)
+    return reconcile(updated, LOGIN, settings, now, False, emit=False, commit_scope=False), unknown
+
+
+LOUD = Settings(notify_changed=True, notify_waiting=True, sound_needs_me=True, sound_changed=True,
+                sound_waiting=True)
+
+
+class MarkUnseen(unittest.TestCase):
+    """Spec: Business Rules › Changed › Mark as unseen (operator adjustment ADJUST1)."""
+
+    def test_ut117_unseen_stays_changed_silently_until_seen(self):
+        """UT-117: unseen on a seen waiting PR -> changed, change unseen, Changed section, counted; polls on the
+        same data (every popup and sound on) keep it changed with no transition; seen clears it."""
+        pr = node(author=LOGIN, checks="PENDING")
+        r = poll(fresh(), [pr], at(0), settings=LOUD)
+        self.assertFalse(row(r, "PR_1")["changed"])
+        r, unknown = act_unseen(r.state, ["PR_1"], at(1), settings=LOUD)
+        self.assertEqual(unknown, [])
+        view = row(r, "PR_1")
+        self.assertEqual((view["changed"], view["change"], view["section"]), (True, {"code": "unseen"}, "changed"))
+        self.assertEqual((r.counts["changed"], r.counts["anyChanged"]), (1, 1))
+        self.assertEqual(r.transitions, [])
+        for minute in (5, 10):
+            r = poll(r.state, [pr], at(minute), settings=LOUD)
+            self.assertEqual((r.transitions, r.events["popups"], r.events["sound"]), ([], [], None))
+            self.assertEqual(row(r, "PR_1")["change"], {"code": "unseen"})
+        r, _ = act_seen(r.state, ["PR_1"], at(11), settings=LOUD)
+        self.assertEqual((row(r, "PR_1")["changed"], row(r, "PR_1")["section"]), (False, "waiting"))
+        self.assertIsNone(r.state["items"]["PR_1"]["pendingChange"])
+
+    def test_ut118_unseen_needs_me_keeps_section_and_reasons(self):
+        """UT-118: unseen on a needs-me item -> stays in Needs me with the changed dot; seenAt kept, so a seen
+        new_comment is not revived; no popup or sound on the next poll."""
+        kw = dict(author="alice", relations=("review_requested",), requests=[("User", LOGIN)])
+        r = poll(fresh(), [node("PR_2", **kw)], at(0), settings=LOUD)
+        seen_at = r.state["items"]["PR_2"]["seenAt"]
+        r, _ = act_unseen(r.state, ["PR_2"], at(1), settings=LOUD)
+        view = row(r, "PR_2")
+        self.assertEqual((view["changed"], view["section"], view["reasons"]),
+                         (True, "needs_me", [{"code": "review_requested"}]))
+        self.assertEqual(r.state["items"]["PR_2"]["seenAt"], seen_at)
+        r = poll(r.state, [node("PR_2", **kw)], at(5), settings=LOUD)
+        self.assertEqual((r.transitions, r.events["sound"]), ([], None))
+        self.assertTrue(row(r, "PR_2")["changed"])
+
+    def test_ut119_own_action_clears_unseen_others_are_named(self):
+        """UT-119: after unseen, my own comment is an implicit seen (clears the mark, silently); a change by
+        someone else is named as usual and the item stays changed (no second became_changed edge)."""
+        pr = node(author=LOGIN, checks="SUCCESS")
+        r = poll(fresh(), [pr], at(0), settings=LOUD)
+        unseen, _ = act_unseen(r.state, ["PR_1"], at(1), settings=LOUD)
+        mine_r = poll(unseen.state, [node(author=LOGIN, checks="SUCCESS", comment=(LOGIN, iso(at(3))))], at(5),
+                      settings=LOUD)
+        self.assertEqual((row(mine_r, "PR_1")["changed"], mine_r.transitions, mine_r.events["sound"]),
+                         (False, [], None))
+        entry = mine_r.state["items"]["PR_1"]
+        self.assertEqual((entry["pendingChange"], entry["seenFingerprint"]), (None, entry["fingerprint"]))
+        other = poll(unseen.state, [node(author=LOGIN, checks="FAILURE")], at(5), settings=LOUD)
+        self.assertEqual((row(other, "PR_1")["changed"], row(other, "PR_1")["change"]),
+                         (True, {"code": "checks", "from": "passing", "to": "failing"}))
+        self.assertNotIn("became_changed", [t.kind for t in other.transitions])
+        r, _ = act_seen(other.state, ["PR_1"], at(6), settings=LOUD)
+        self.assertFalse(row(r, "PR_1")["changed"])
+
+    def test_ut120_unseen_edge_cases(self):
+        """UT-120: unknown or tombstoned ids -> unknown; a merged item and a pending change keep their own
+        change; a muted item marked unseen and unmuted returns without a transition."""
+        open_pr = node(author=LOGIN, checks="PENDING")
+        r = poll(fresh(), [open_pr, node("PR_3", author=LOGIN, checks="PENDING")], at(0), settings=LOUD)
+        _, unknown = apply_unseen(r.state, ["NOPE"])
+        self.assertEqual(unknown, ["NOPE"])
+        r = poll(r.state, [node("PR_3", author=LOGIN, checks="PENDING")], at(5), settings=LOUD,
+                 lookups={"PR_1": dict(open_pr, state="MERGED")})
+        r, unknown = act_unseen(r.state, ["PR_1"], at(6), settings=LOUD)
+        self.assertEqual((unknown, row(r, "PR_1")["change"]), ([], {"code": "merged"}))
+        pending = copy.deepcopy(r.state)
+        pending["items"]["PR_3"]["pendingChange"] = {"code": "reopened"}
+        updated, _ = apply_unseen(pending, ["PR_3"])
+        self.assertEqual(updated["items"]["PR_3"]["pendingChange"], {"code": "reopened"})
+        muted, _ = act(r.state, lambda s: apply_mute(s, "PR_3", True), at(7), settings=LOUD)
+        muted, _ = act_unseen(muted.state, ["PR_3"], at(7), settings=LOUD)
+        shown, _ = act(muted.state, lambda s: apply_mute(s, "PR_3", False), at(8), settings=LOUD)
+        r = poll(shown.state, [node("PR_3", author=LOGIN, checks="PENDING")], at(10), settings=LOUD,
+                 lookups={"PR_1": dict(open_pr, state="MERGED")})
+        self.assertEqual((row(r, "PR_3")["change"], r.transitions, r.events["sound"]),
+                         ({"code": "unseen"}, [], None))

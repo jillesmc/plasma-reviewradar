@@ -86,6 +86,7 @@ Success, with a full query run (exit 0):
       "changed": true,
       "change": { "code": "new" },
       "terminal": null,
+      "createdAt": "2026-12-01T09:12:00Z",
       "updatedAt": "2026-12-23T18:01:12Z"
     },
     {
@@ -106,6 +107,7 @@ Success, with a full query run (exit 0):
       "changed": true,
       "change": { "code": "checks", "from": "running", "to": "failing" },
       "terminal": null,
+      "createdAt": "2026-12-20T14:03:00Z",
       "updatedAt": "2026-12-23T17:59:40Z"
     }
   ],
@@ -129,7 +131,8 @@ Success, with a full query run (exit 0):
 Field notes:
 
 - `seq` increases on every snapshot of this instance. QML ignores a snapshot whose `seq` is lower than the last one it applied.
-- `items` contains only **visible** items, meaning in scope, not snoozed and not muted. They are already ordered: section order, then severity, then `updatedAt` descending.
+- `items` contains only **visible** items, meaning in scope, not snoozed and not muted. They are already ordered: section order, then severity, then `updatedAt` descending. This is the popup's *Priority* sort; the other sort orders are applied by QML inside each section.
+- `createdAt` is the item's GitHub creation time (`null` for items from a state written before the field existed, until the next full query). It drives only the *Newest created* sort and is never part of the fingerprint.
 - `section` ∈ `needs_me | changed | waiting`. `status` ∈ `needs_me | waiting`.
 - `reasons` is a list of `{ "code", "login"?, "team"? }` objects using the stable codes from § Reason codes, for example `{ "code": "new_comment", "login": "alice" }` or `{ "code": "team_review", "team": "acme/platform" }`.
 - `change` is `null` or `{ "code", "from"?, "to"?, "login"? }` using the codes from § Change codes.
@@ -173,6 +176,7 @@ Exit codes:
 ```
 radar.py act --host HOST seen ID [ID…]
 radar.py act --host HOST seen-all [--except ID…]
+radar.py act --host HOST unseen ID [ID…]
 radar.py act --host HOST snooze ID (--for 1h|4h | --until-tomorrow | --until-change)
 radar.py act --host HOST mute ID
 radar.py act --host HOST unmute ID
@@ -187,6 +191,7 @@ $ python3 radar.py act --host github.com --instance 42 seen PR_kwDOAbc123 | jq -
 ```
 
 - `seen-all --except` receives the ids hidden by the current view filters (US-009).
+- `unseen` makes seen items show as changed again (`change.code = "unseen"`) until they are seen. It never produces a popup or a sound, then or on later polls (`_spec.md` Business Rules › Changed › Mark as unseen).
 - `act` never calls the network: it changes user fields under the lock and rebuilds the items from the persisted state, with the same item shape as a `graphql` snapshot.
 - `reset` takes the exclusive lock, prints `{ "schema": 1, "ok": true, "reset": "github.com-octocat-42" }` and deletes the state file.
 - Unknown id: exit 0, with `"warnings": ["unknown_item"]` and the state unchanged.
@@ -220,6 +225,20 @@ The settings page uses it to enable or disable the sound controls and to validat
 
 - no player: `{ "available": false, "player": null, … }`;
 - unreadable file: `"fileOk": false`.
+
+### `list-sounds`
+
+```console
+$ python3 radar.py list-sounds | jq -c '{theme, themes, folder, n: (.sounds | length), first: .sounds[0]}'
+{"theme":"ocean","themes":["ocean","freedesktop"],"folder":"/usr/share/sounds/ocean/stereo","n":65,"first":{"id":"alarm-clock-elapsed","theme":"ocean","file":"/usr/share/sounds/ocean/stereo/alarm-clock-elapsed.oga","source":"event:alarm-clock-elapsed"}}
+```
+
+The Notifications settings page runs it once on open to fill the sound picker. It scans `sounds/<theme>/stereo` under `XDG_DATA_HOME`, then each `XDG_DATA_DIRS` entry, for `.oga`, `.ogg`, `.wav` and `.flac` files.
+
+- `themes`: the scan order — the KDE theme (`kdeglobals` `[Sounds] Theme`, Plasma's default `ocean` when unset) and what its `index.theme` inherits, then `ocean`, then `freedesktop`. A theme name that is not a plain name is ignored.
+- `sounds`: one entry per id (file name without extension), the first theme and data dir winning, sorted by id. `source` is what the picker stores: `event:<id>` when canberra-gtk-play resolves the id through the theme chain or `freedesktop`, else `file:<path>`.
+- `folder`: where *Custom file…* starts (the first existing `stereo` folder of the chain, else the first `sounds` folder, else `null`).
+- Codes only: the picker words ids through `labels.js` (`soundEventText`: known ids get a label, others their file name in words, "Phone incoming call"). Exit 0 always; nothing installed gives `"sounds": []`.
 
 ### Reason codes
 
@@ -256,6 +275,7 @@ The `change` object's `code`, with its parameters and the QML label:
 | `comment` / `review` | `login` (never my own login: my own comment or review alone is an implicit seen, not a change) | New comment by @x / New review by @x |
 | `rerequested` | — | Review re-requested |
 | `snooze_ended` | — | Snooze ended |
+| `unseen` | — | Marked as unseen (the row line has no "Changed:" prefix) |
 | `updated` | — | Updated (fallback: a fact changed with no specific code, e.g. assignees, or no seen facts exist) |
 
 ## KConfig
@@ -287,6 +307,7 @@ filterSections=                   # ⊆ needs_me,changed,waiting
 filterReasons=                    # ⊆ reason codes
 filterRepos=                      # owner or owner/repo values
 collapsedSections=                # ⊆ needs_me,changed,waiting
+sortOrder=priority                # priority | recent | oldest | repo | created (in-section popup sort)
 ```
 
 Observable effects:
@@ -294,6 +315,7 @@ Observable effects:
 - Scope keys (`includeTeamRequests`, `includeDrafts`, `includeAssigned`, `excludedRepos`, `botsAsHumans`) change what the backend tracks and notifies on the next poll.
 - `filter*` keys change only the popup list.
 - `collapsedSections` remembers collapsed headers.
+- `sortOrder` changes only the order of the rows inside each popup section; an unknown value reads as `priority`.
 - `notify*` and `sound*` keys control popups and sounds per class.
 
 ## Test hooks (environment)

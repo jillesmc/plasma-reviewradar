@@ -4,8 +4,9 @@ import org.kde.plasma.extras as PlasmaExtras
 import "labels.js" as Labels
 import "command.js" as Command
 
-// Row menu (_uiux S6): Open, Mark seen, Snooze, Copy link, Copy checkout
-// command (PRs only, absent otherwise), Mute. One instance serves every row;
+// Row menu (_uiux S6): Open, Mark seen (changed rows) or Mark as unseen (seen
+// rows), Snooze, Copy link, Copy checkout command (PRs only, absent otherwise),
+// Mute. One instance serves every row;
 // popupFor() binds it to the row it opens for.
 //
 // PlasmaExtras.Menu (a QMenu) accepts only flat MenuItems, so the "Snooze ▸"
@@ -20,6 +21,7 @@ PlasmaExtras.Menu {
 
     signal openRequested(var item)
     signal markSeenRequested(string itemId)
+    signal markUnseenRequested(string itemId)
     signal snoozeRequested(string itemId, string kind)
     signal muteRequested(string itemId)
     signal copyRequested(string text, string kind)
@@ -44,10 +46,14 @@ PlasmaExtras.Menu {
         onClicked: menu.openRequested(menu.item)
     }
     PlasmaExtras.MenuItem {
-        text: i18n("Mark seen")
-        icon: "checkmark"
-        enabled: menu.canMarkSeen
-        onClicked: menu.markSeenRequested(menu.item.id)
+        text: Labels.seenToggleText(menu.canMarkSeen)
+        icon: menu.canMarkSeen ? "checkmark" : "mail-mark-unread"
+        onClicked: {
+            if (menu.canMarkSeen)
+                menu.markSeenRequested(menu.item.id);
+            else
+                menu.markUnseenRequested(menu.item.id);
+        }
     }
     PlasmaExtras.MenuItem {
         section: true

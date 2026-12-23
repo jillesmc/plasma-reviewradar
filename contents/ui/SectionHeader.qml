@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import org.kde.ksvg as KSvg
 
 import "labels.js" as Labels
 
@@ -16,11 +17,17 @@ PlasmaComponents3.ItemDelegate {
     // Items of the section before view filters; -1 when unknown.
     property int total: -1
     property bool collapsed: false
+    // The first section sits right under the search field; every later one gets
+    // largeSpacing of air above it (outside its hover background), so sections
+    // read as groups instead of one long run of rows.
+    property bool first: false
 
     signal toggleRequested(string sectionKey)
 
     readonly property string title: Labels.sectionText(sectionKey)
 
+    topInset: first ? 0 : Kirigami.Units.largeSpacing
+    topPadding: topInset + ((background as KSvg.FrameSvgItem)?.margins.top ?? 0)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: collapsed ? i18np("%2, %1 item, collapsed", "%2, %1 items, collapsed", count, title)
@@ -37,8 +44,10 @@ PlasmaComponents3.ItemDelegate {
     contentItem: RowLayout {
         spacing: Kirigami.Units.smallSpacing
 
+        // A small chevron centered in a smallMedium-wide box: the section name
+        // starts on the same column as the rows' text (their type icon is smallMedium).
         Kirigami.Icon {
-            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+            Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
             Layout.preferredHeight: Kirigami.Units.iconSizes.small
             source: header.collapsed ? (header.mirrored ? "arrow-left" : "arrow-right") : "arrow-down"
         }

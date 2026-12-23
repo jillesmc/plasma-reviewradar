@@ -118,16 +118,44 @@ function changeText(change) {
     case "rerequested": return i18n("Review re-requested");
     case "snooze_ended": return i18n("Snooze ended");
     case "updated": return i18n("Updated");
+    case "unseen": return i18n("Marked as unseen");
     }
     return String(change.code);
 }
 
+// Row change line: "Changed: CI: running → failing". An item the user marked
+// as unseen did not change on GitHub, so its line carries no "Changed:" prefix.
 function changeLine(change) {
     var text = changeText(change);
-    return text ? i18n("Changed: %1", text) : "";
+    if (!text)
+        return "";
+    return change.code === "unseen" ? text : i18n("Changed: %1", text);
 }
 
 // ---------------------------------------------------------------- item actions
+
+// Row menu seen toggle: a changed item can be marked seen, a seen one can be
+// marked as unseen again (revisit it later; no notification).
+function seenToggleText(changed) {
+    return changed ? i18n("Mark seen") : i18n("Mark as unseen");
+}
+
+// Popup sort orders (Filters.SORT_ORDERS), as shown in the sort menu.
+function sortText(order) {
+    switch (order) {
+    case "priority": return i18n("Priority");
+    case "recent": return i18n("Most recent activity");
+    case "oldest": return i18n("Waiting longest");
+    case "repo": return i18n("Repository (A–Z)");
+    case "created": return i18n("Newest created");
+    }
+    return order ? String(order) : "";
+}
+
+// Sort button tooltip / accessible description: "Sort: Priority".
+function sortButtonText(order) {
+    return i18n("Sort: %1", sortText(order));
+}
 
 // Snooze choices of the row menu (US-026.AC-1), keyed like Command.SNOOZE_FLAGS.
 function snoozeText(kind) {
@@ -456,5 +484,7 @@ function soundEventText(id) {
     case "outcome-success": return i18n("Success");
     case "bell": return i18n("Bell");
     }
-    return id ? String(id) : "";
+    // Any other theme sound: its file name in words ("phone-incoming-call" -> "Phone incoming call").
+    var words = String(id || "").replace(/[-_.]+/g, " ").trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : "";
 }

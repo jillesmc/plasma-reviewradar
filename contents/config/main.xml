@@ -105,6 +105,10 @@
         </entry>
 
         <!-- Popup state -->
+        <entry name="sortOrder" type="String">
+            <label>Popup sort order inside each section: priority, recent, oldest, repo or created</label>
+            <default>priority</default>
+        </entry>
         <entry name="collapsedSections" type="StringList">
             <label>Collapsed popup sections (needs_me, changed, waiting)</label>
             <default></default>

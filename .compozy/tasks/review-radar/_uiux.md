@@ -23,6 +23,13 @@ Companions:
   | Error / offline banner | `Kirigami.InlineMessage` types `Error` / `Warning` |
   | Hidden-by-filters banner | `Kirigami.InlineMessage` type `Information` |
 
+- **Spacing** (Kirigami units only, compact enough for a panel popup):
+  - one leading column: the section chevron sits in a `smallMedium`-wide box, so section names start on the same column as the rows' text (the type icon is `smallMedium`); header title, search field, rows and footer share the popup's `smallSpacing` margins;
+  - one trailing column, flush with the right edge like the section counts: the relative time and the changed dot, replaced on hover or keyboard focus by the *Mark seen* and *More* buttons (no reserved empty gap, and the title never reflows because the column is always the buttons' width; a row is never shorter than the buttons);
+  - row rhythm: theme `ItemDelegate` padding, `smallSpacing` between icon, text and trailing column, `smallSpacing / 2` between the text lines, plus `smallSpacing / 2` above the chips;
+  - chips: `smallSpacing` horizontal and `smallSpacing / 2` vertical padding inside a 1-px border, `smallSpacing` apart;
+  - sections: every section after the first gets `largeSpacing` above its header, outside its hover background, so sections read as groups;
+  - banners and the search field: a `smallSpacing` column under the header, `smallSpacing` above the list; the list has `smallSpacing` top and bottom margins; long texts elide (repo middle, title after 2 lines, change and footer lines right) instead of crowding.
 - **Truthful UI**:
   - A never-loaded state shows a busy indicator, never zero counts.
   - Cached data shown during an error always carries its timestamp.
@@ -53,6 +60,7 @@ Companions:
 | S5  | Section list | new | Needs me → Changed → Waiting, collapsible, counts | US-005, US-010, US-023 |
 | S6  | Item row | new | Type icon, repo#n, title, chips, change line, time; hover actions; context menu | US-006–US-008, US-011–US-016, US-026–US-029 |
 | S7  | Filter menu | new | Multi-select groups, scope shortcut | US-023, US-024 |
+| S7b | Sort menu | new | Five exclusive orders inside each section | ADJUST1 |
 | S8  | Footer | new | Freshness, API budget, silenced counts, truncation | US-022, US-031, US-032 |
 | S9  | Placeholders | new | All clear, no matches, gh missing, signed out, first load | US-005, US-033 |
 | S10 | KDE notification | new | Per-item and summary popups with Open action | US-017, US-021 |
@@ -94,6 +102,7 @@ Companions:
   - `PlasmaComponents.ToolButton`s, icon-only with tooltips:
     - `view-refresh` "Refresh (Ctrl+R)", which turns into a spinning busy indicator while polling;
     - `checkmark` "Mark all as seen (Ctrl+Shift+A)";
+    - `view-sort` "Sort", whose tooltip names the current order ("Sort: Priority"); it opens the S7b sort menu;
     - `view-filter` "Filters", which shows an active-state dot when any view filter is set;
     - `configure` "Settings".
 - **States to design**:
@@ -152,7 +161,7 @@ Companions:
 - **Hover/focus actions**: `ToolButton`s *Mark seen* (`checkmark`) and *More* (`overflow-menu`).
 - **Context menu** (`PlasmaExtras.Menu`):
   - Open;
-  - Mark seen;
+  - Mark seen (`checkmark`) on a changed row, or *Mark as unseen* (`mail-mark-unread`) on a seen row: the item shows as changed again with the line "Marked as unseen", silently, until it is seen (`act unseen`);
   - a titled *Snooze* section with 1 hour / 4 hours / Tomorrow (09:00) / Until it changes (`PlasmaExtras.Menu` has no submenus, so the four choices sit under a section header);
   - Copy link;
   - Copy checkout command (PR only, absent otherwise);
@@ -162,6 +171,7 @@ Companions:
 - **States to design**:
   - needs me with chips (US-011);
   - changed with change line (US-013);
+  - marked as unseen (change line "Marked as unseen", changed dot);
   - waiting (US-012);
   - draft chip (US-006.AC-3);
   - team chip (US-006.AC-4);
@@ -184,6 +194,19 @@ Companions:
   - Repository: owners and repos present, plus saved but absent values shown greyed with "(no items)" (US-023.EC-1).
   - At the bottom: *Clear filters* and *Scope settings…*, which opens S12.
 - **States to design**: no filters, some filters, a stale saved repo value.
+- **Artboard**: none — no named visual reference.
+
+### S7b. Sort menu
+
+- **Change**: a `PlasmaComponents.Menu` opened from the header's `view-sort` button (next to the filter button), with five exclusive checkable items, the current one checked:
+  - *Priority* (default): reason severity, then most recent update — the backend's order;
+  - *Most recent activity*: `updatedAt` descending;
+  - *Waiting longest*: `updatedAt` ascending;
+  - *Repository (A–Z)*: case-insensitive, then most recent within a repository;
+  - *Newest created*: `createdAt` descending, then number descending.
+- The sections stay fixed (Needs me → Changed → Waiting on others); only the rows inside each one move. The choice persists in `sortOrder`. Wording lives in `labels.js` (`sortText`, `sortButtonText`); the sort itself is `Filters.sorted()`.
+- The button has the accessible name "Sort", the description and tooltip "Sort: <order>", and is reachable like the other header buttons.
+- **States to design**: each order checked; the button pressed while the menu is open.
 - **Artboard**: none — no named visual reference.
 
 ### S8. Footer
@@ -245,11 +268,12 @@ Companions:
 - **Change**: three groups (*Needs me*, *Changed*, *Waiting on others*). Each group has:
   - a *Show notification* switch;
   - a *Play sound* switch (default on for *Needs me* and *Changed*, off for *Waiting on others*);
-  - a source `ComboBox` listing theme sounds (message-attention, message-new-instant, message-sent-instant, dialog-information, completion-success, bell, …) plus "Custom file…", which opens a `FileDialog` filtered to `*.oga *.ogg *.wav *.flac`;
-  - a *Test* button.
+  - a source `ComboBox` listing every installed system theme sound, filled on page open by `radar.py list-sounds` (the KDE sound theme first, then Ocean, then freedesktop; deduplicated, by id). Known ids have a label ("Attention", "New message", "Bell", …); any other reads as its file name in words ("Phone incoming call"). Until the list arrives, or when nothing is installed, the built-in ten Ocean sounds are offered. A stored source missing from the list (hand-edited id, custom file) stays listed and selected. Then "Custom file…", which opens a `FileDialog` filtered to `*.oga *.ogg *.wav *.flac`, starting in the current custom file's folder, else the sound theme's `stereo` folder, else `/usr/share/sounds`;
+  - a *Test* button (`media-playback-start`): previews the selected sound at once.
   - At the bottom, the info line "Sounds are muted while Do Not Disturb is on".
 - **States to design**:
   - default;
+  - theme list loaded (dozens of sounds) and not yet loaded (built-in ten);
   - custom file OK;
   - custom file not found (US-018.EC-1);
   - player missing, so all sound controls are disabled with "Install libcanberra to enable sounds" (US-018.EC-2).
@@ -267,7 +291,7 @@ Companions:
 
 - Compose only from what ships with Plasma 6, Kirigami and KF6. No third-party QML.
 - `main.qml` holds the root `PlasmoidItem`, the Ticker, the Backend source, the Notifier and the SoundPlayer. Visual pieces live in sibling files under `contents/ui/`:
-  - `CompactIndicator.qml`, `FullView.qml`, `ItemRow.qml`, `SectionHeader.qml`, `FilterMenu.qml`, `Footer.qml`;
+  - `CompactIndicator.qml`, `FullView.qml`, `ItemRow.qml`, `ItemMenu.qml`, `SectionHeader.qml`, `FilterMenu.qml`, `SortMenu.qml`, `Footer.qml`;
   - `configGeneral.qml`, `configScope.qml`, `configNotifications.qml`, `configMuted.qml`.
 - View filtering runs in QML over the snapshot `items` (a pure JS function in `contents/ui/filters.js`). The backend never sees view filters, except through the `seen-all --except` ids.
 - Config pages are registered in `contents/config/config.qml`: General, Scope, Notifications, Muted.
@@ -284,6 +308,7 @@ None. Chips are a small inline component in `ItemRow.qml`: a `Rectangle` with a 
 | `FullView` | `PlasmaExtras.Representation`, `PlasmoidHeading`, `Kirigami.InlineMessage`, `PlasmaExtras.SearchField`, `PlasmaComponents.ScrollView`, `ListView`, `PlasmaExtras.PlaceholderMessage` | S2–S5, S8, S9 |
 | `ItemRow` | `PlasmaComponents.ItemDelegate`, `Kirigami.Icon`, `PlasmaComponents.Label`, `Flow`, `PlasmaExtras.Menu`, `KQuickControlsAddons.Clipboard` | S6 |
 | `FilterMenu` | `PlasmaExtras.Menu`, `PlasmaExtras.MenuItem` (checkable) | S7 |
+| `SortMenu` | `PlasmaComponents.Menu`, checkable `MenuItem`s in an exclusive `ButtonGroup` | S7b |
 | `Notifier` (non-visual) | `org.kde.notification` `Notification`, `NotificationAction` | S10 |
 | `SoundPlayer` (non-visual) | `P5Support.DataSource` executable running `canberra-gtk-play` | S13 test button, poll events |
 

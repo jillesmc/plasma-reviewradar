@@ -102,7 +102,7 @@ PlasmaComponents3.ItemDelegate {
         property string text
         property color tone: Kirigami.Theme.disabledTextColor
         implicitWidth: chipLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
-        implicitHeight: chipLabel.implicitHeight + Kirigami.Units.smallSpacing / 2
+        implicitHeight: chipLabel.implicitHeight + Kirigami.Units.smallSpacing
         radius: Kirigami.Units.cornerRadius
         color: "transparent"
         border.width: 1
@@ -152,6 +152,7 @@ PlasmaComponents3.ItemDelegate {
 
             Flow {
                 Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing / 2
                 spacing: Kirigami.Units.smallSpacing
                 visible: row.chips.length > 0
 
@@ -176,60 +177,87 @@ PlasmaComponents3.ItemDelegate {
             }
         }
 
-        ColumnLayout {
-            Layout.alignment: Qt.AlignTop
-            spacing: Kirigami.Units.smallSpacing
+        // Trailing column, flush with the right edge like the section counts: the
+        // relative time and the changed dot, replaced on hover or keyboard focus by
+        // the Mark seen and More buttons. Its width is always the buttons' width,
+        // so the title never reflows when they appear.
+        Item {
+            id: trailing
+            readonly property bool active: row.hovered || row.highlighted
+            Layout.fillHeight: true
+            implicitWidth: Math.max(meta.implicitWidth, actions.implicitWidth)
+            // A row is never shorter than its buttons (comfortable click target).
+            implicitHeight: Math.max(meta.implicitHeight, actions.implicitHeight)
 
-            PlasmaComponents3.Label {
-                Layout.alignment: Qt.AlignRight
-                text: Labels.relativeTime(row.item.updatedAt, row.nowMs)
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
+            ColumnLayout {
+                id: meta
+                anchors {
+                    top: parent.top
+                    right: parent.right
+                }
+                spacing: Kirigami.Units.smallSpacing
+                opacity: trailing.active ? 0 : 1
+                Behavior on opacity {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration }
+                }
+
+                PlasmaComponents3.Label {
+                    Layout.alignment: Qt.AlignRight
+                    text: Labels.relativeTime(row.item.updatedAt, row.nowMs)
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignRight
+                    implicitWidth: Kirigami.Units.smallSpacing * 2
+                    implicitHeight: implicitWidth
+                    radius: width / 2
+                    color: Kirigami.Theme.neutralTextColor
+                    visible: row.item.changed
+                }
             }
 
-            Rectangle {
-                Layout.alignment: Qt.AlignRight
-                implicitWidth: Kirigami.Units.smallSpacing * 2
-                implicitHeight: implicitWidth
-                radius: width / 2
-                color: Kirigami.Theme.neutralTextColor
-                visible: row.item.changed
-            }
-        }
+            RowLayout {
+                id: actions
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                spacing: 0
+                opacity: trailing.active ? 1 : 0
+                enabled: trailing.active
+                Behavior on opacity {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration }
+                }
 
-        PlasmaComponents3.ToolButton {
-            id: markSeenButton
-            Layout.alignment: Qt.AlignVCenter
-            icon.name: "checkmark"
-            display: PlasmaComponents3.AbstractButton.IconOnly
-            text: i18n("Mark seen")
-            Accessible.name: text
-            readonly property bool shown: row.canMarkSeen && (row.hovered || row.highlighted)
-            opacity: shown ? 1 : 0
-            enabled: shown
-            Behavior on opacity {
-                NumberAnimation { duration: Kirigami.Units.shortDuration }
-            }
-            activeFocusOnTab: false
-            onClicked: row.markSeenRequested(row.item.id)
-            PlasmaComponents3.ToolTip.text: i18n("Mark seen (Space)")
-            PlasmaComponents3.ToolTip.visible: hovered
-        }
+                PlasmaComponents3.ToolButton {
+                    id: markSeenButton
+                    icon.name: "checkmark"
+                    display: PlasmaComponents3.AbstractButton.IconOnly
+                    text: i18n("Mark seen")
+                    Accessible.name: text
+                    // Kept in the layout when hidden, so More stays put at the edge.
+                    opacity: row.canMarkSeen ? 1 : 0
+                    enabled: row.canMarkSeen
+                    activeFocusOnTab: false
+                    onClicked: row.markSeenRequested(row.item.id)
+                    PlasmaComponents3.ToolTip.text: i18n("Mark seen (Space)")
+                    PlasmaComponents3.ToolTip.visible: hovered
+                }
 
-        PlasmaComponents3.ToolButton {
-            id: moreButton
-            Layout.alignment: Qt.AlignVCenter
-            icon.name: "overflow-menu"
-            display: PlasmaComponents3.AbstractButton.IconOnly
-            text: i18n("More")
-            Accessible.name: text
-            readonly property bool shown: row.hovered || row.highlighted
-            opacity: shown ? 1 : 0
-            enabled: shown
-            activeFocusOnTab: false
-            onClicked: row.menuRequested(moreButton, NaN, NaN)
-            PlasmaComponents3.ToolTip.text: i18n("More actions (Menu)")
-            PlasmaComponents3.ToolTip.visible: hovered
+                PlasmaComponents3.ToolButton {
+                    id: moreButton
+                    icon.name: "overflow-menu"
+                    display: PlasmaComponents3.AbstractButton.IconOnly
+                    text: i18n("More")
+                    Accessible.name: text
+                    activeFocusOnTab: false
+                    onClicked: row.menuRequested(moreButton, NaN, NaN)
+                    PlasmaComponents3.ToolTip.text: i18n("More actions (Menu)")
+                    PlasmaComponents3.ToolTip.visible: hovered
+                }
+            }
         }
     }
 }

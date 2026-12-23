@@ -110,4 +110,45 @@ TestCase {
         compare(reasons, [{ value: "review_requested", present: true }, { value: "open", present: true },
                           { value: "ci_failing", present: false }]);
     }
+
+    // UT-123: sort inside each section; sections stay Needs me → Changed → Waiting.
+    // Snapshot order (priority) is N2, N1 | C1 | W1, W2, W3, W4.
+    function sortable() {
+        return [
+            it("N2", "pr", "needs_me", "acme/web", { updatedAt: "2026-12-23T10:00:00Z", createdAt: "2026-12-01T09:00:00Z", number: 2 }),
+            it("N1", "pr", "needs_me", "Acme/api", { updatedAt: "2026-12-23T12:00:00Z", createdAt: "2026-12-10T09:00:00Z", number: 1 }),
+            it("C1", "pr", "changed", "zeta/x", { updatedAt: "2026-12-23T09:00:00Z", createdAt: "2026-12-20T09:00:00Z", number: 9 }),
+            it("W1", "pr", "waiting", "acme/cli", { updatedAt: "2026-12-23T08:00:00Z", createdAt: "2026-12-05T09:00:00Z", number: 5 }),
+            it("W2", "issue", "waiting", "acme/api", { updatedAt: "2026-12-23T11:00:00Z", createdAt: "2026-12-05T09:00:00Z", number: 7 }),
+            it("W3", "pr", "waiting", "ACME/cli", { updatedAt: "2026-12-23T13:00:00Z", createdAt: "", number: 3 }),
+            it("W4", "pr", "waiting", "acme/api", { updatedAt: "", createdAt: "2026-12-22T09:00:00Z", number: 4 })
+        ];
+    }
+
+    function ids(order) {
+        return Filters.sorted(sortable(), order).map(i => i.id);
+    }
+
+    function test_ut123_sort_orders() {
+        compare(ids("priority"), ["N2", "N1", "C1", "W1", "W2", "W3", "W4"]);
+        compare(ids("recent"), ["N1", "N2", "C1", "W3", "W2", "W1", "W4"]);     // missing time last
+        compare(ids("oldest"), ["N2", "N1", "C1", "W1", "W2", "W3", "W4"]);     // missing time last
+        compare(ids("repo"), ["N1", "N2", "C1", "W2", "W4", "W3", "W1"]);       // case-insensitive, then recent
+        compare(ids("created"), ["N1", "N2", "C1", "W4", "W2", "W1", "W3"]);    // tie 12-05 -> number 7 before 5
+    }
+
+    function test_sort_fallback_and_apply() {
+        compare(Filters.normalizeSort("bogus"), "priority");
+        compare(Filters.normalizeSort(undefined), "priority");
+        compare(Filters.normalizeSort("repo"), "repo");
+        compare(ids("bogus"), ids("priority"));
+        compare(Filters.SORT_ORDERS, ["priority", "recent", "oldest", "repo", "created"]);
+        // apply() sorts the visible list and leaves the input untouched
+        const items = sortable();
+        const r = Filters.apply(items, { types: ["pr"] }, "", "recent");
+        compare(r.visible.map(i => i.id), ["N1", "N2", "C1", "W3", "W1", "W4"]);
+        compare(r.hiddenIds, ["W2"]);
+        compare(items[0].id, "N2");
+        compare(Filters.apply(items, {}, "").visible.map(i => i.id), ids("priority"));
+    }
 }

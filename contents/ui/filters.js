@@ -110,15 +110,81 @@ function matches(item, filters) {
     return true;
 }
 
-// Apply filters and search to the snapshot items (order kept). Returns:
+// ---------------------------------------------------------------- sort
+
+// Sort orders of the popup list (KConfig key `sortOrder`). Sections stay fixed
+// (Needs me → Changed → Waiting on others); the order applies inside each one.
+//   priority  the snapshot order: reason severity, then most recent update;
+//   recent    most recent activity first (updatedAt descending);
+//   oldest    waiting longest first (updatedAt ascending);
+//   repo      repository A–Z (case-insensitive), then most recent;
+//   created   newest created first (createdAt descending, then number descending).
+var SORT_ORDERS = ["priority", "recent", "oldest", "repo", "created"];
+
+// A known sort order, else "priority" (hand-edited or older config).
+function normalizeSort(order) {
+    var text = String(order || "");
+    return SORT_ORDERS.indexOf(text) >= 0 ? text : "priority";
+}
+
+function _time(value) {
+    var t = Date.parse(value || "");
+    return isNaN(t) ? null : t;
+}
+
+// Compare two times; a missing time sorts last in either direction.
+function _byTime(a, b, descending) {
+    var ta = _time(a), tb = _time(b);
+    if (ta === null || tb === null)
+        return ta === tb ? 0 : (ta === null ? 1 : -1);
+    return descending ? tb - ta : ta - tb;
+}
+
+function _compare(a, b, order) {
+    switch (order) {
+    case "recent":
+        return _byTime(a.updatedAt, b.updatedAt, true);
+    case "oldest":
+        return _byTime(a.updatedAt, b.updatedAt, false);
+    case "repo": {
+        var ra = String(a.repo || "").toLowerCase(), rb = String(b.repo || "").toLowerCase();
+        if (ra !== rb)
+            return ra < rb ? -1 : 1;
+        return _byTime(a.updatedAt, b.updatedAt, true);
+    }
+    case "created":
+        return _byTime(a.createdAt, b.createdAt, true) || (Number(b.number) || 0) - (Number(a.number) || 0);
+    }
+    return 0; // priority: keep the snapshot order
+}
+
+// The items in section order, sorted by `order` inside each section (a new
+// array; stable: ties keep the snapshot order).
+function sorted(items, order) {
+    var mode = normalizeSort(order);
+    var rank = function (item) {
+        var at = SECTIONS.indexOf(item.section);
+        return at < 0 ? SECTIONS.length : at;
+    };
+    return (items || []).map(function (item, index) { return { item: item, index: index }; })
+        .sort(function (a, b) {
+            return rank(a.item) - rank(b.item) || _compare(a.item, b.item, mode) || a.index - b.index;
+        })
+        .map(function (entry) { return entry.item; });
+}
+
+// ---------------------------------------------------------------- apply
+
+// Apply filters and search to the snapshot items, sorted by `sort` inside each
+// section (snapshot order for "priority" or no sort). Returns:
 //   visible     the items to list;
 //   hidden      how many the persisted filters hide (the "N hidden by filters" banner);
 //   hiddenIds   every id not listed, by filters or search (`seen-all --except`);
 //   total       how many items the snapshot lists;
 //   sections    {needs_me: {visible, total}, changed: …, waiting: …};
 //   anyChanged  listed items with changed=true (enables Mark all as seen).
-function apply(items, filters, search) {
-    items = items || [];
+function apply(items, filters, search, sort) {
+    items = sorted(items, sort);
     var f = normalize(filters);
     var out = { visible: [], hidden: 0, hiddenIds: [], total: items.length, sections: {}, anyChanged: 0 };
     for (var s = 0; s < SECTIONS.length; ++s)

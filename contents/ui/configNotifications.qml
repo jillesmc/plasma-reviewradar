@@ -13,6 +13,10 @@ import "configpages.js" as ConfigPages
 // Settings › Notifications (_uiux.md S13; US-017–US-020): per class a KDE popup
 // switch, a sound switch, a sound source (theme sound or custom file) and Test.
 //
+// `radar.py list-sounds` runs once on open: the picker lists every sound of the
+// system sound themes (the KDE theme first, then ocean and freedesktop), and
+// "Custom file…" opens the file dialog in that theme's folder.
+//
 // `radar.py check-sound` runs from this page through its own executable
 // DataSource: once on open (is canberra-gtk-play installed?) and for every
 // custom file (on open, when picked and before each Test), so a missing player
@@ -51,6 +55,9 @@ KCM.SimpleKCM {
     readonly property bool soundAvailable: soundCheck === null || soundCheck.available === true
     // fileOk per absolute path, from check-sound --file.
     property var fileChecks: ({})
+    // list-sounds answer: [{id, theme, file, source}] and the theme folder (empty until it arrives).
+    property var themeSounds: []
+    property string soundFolder: ""
 
     function check(source, cls) {
         checker.connectSource(ConfigPages.checkSoundCommand(scriptPath, source, cls));
@@ -82,12 +89,15 @@ KCM.SimpleKCM {
             : (cls === "changed" ? cfg_soundChangedSource : cfg_soundWaitingSource), cls);
         if (current.kind === "file")
             fileDialog.selectedFile = "file://" + current.value;
+        fileDialog.currentFolder = ConfigPages.dialogFolder(cls === "needs_me" ? cfg_soundNeedsMeSource
+            : (cls === "changed" ? cfg_soundChangedSource : cfg_soundWaitingSource), cls, soundFolder);
         fileDialog.open();
     }
 
     Component.onCompleted: {
         Labels.install((...a) => i18n(...a), (...a) => i18nc(...a), (...a) => i18np(...a));
         check("", "needs_me"); // player availability
+        lister.connectSource(ConfigPages.listSoundsCommand(scriptPath));
         checkFile(cfg_soundNeedsMeSource, "needs_me");
         checkFile(cfg_soundChangedSource, "changed");
         checkFile(cfg_soundWaitingSource, "waiting");
@@ -108,6 +118,20 @@ KCM.SimpleKCM {
                 checks[result.file] = result.fileOk === true;
                 page.fileChecks = checks;
             }
+        }
+    }
+
+    P5Support.DataSource {
+        id: lister
+        engine: "executable"
+        connectedSources: []
+        onNewData: (sourceName, data) => {
+            disconnectSource(sourceName); // one-shot
+            const result = ConfigPages.parseJson(data);
+            if (!result)
+                return; // keep the built-in theme sound list
+            page.themeSounds = Array.isArray(result.sounds) ? result.sounds : [];
+            page.soundFolder = result.folder ? String(result.folder) : "";
         }
     }
 
@@ -149,6 +173,7 @@ KCM.SimpleKCM {
             onSoundToggled: on => page.cfg_soundNeedsMe = on
             available: page.soundAvailable
             fileChecks: page.fileChecks
+            themeSounds: page.themeSounds
             onSourcePicked: picked => page.setSource(cls, picked)
             onCustomFileRequested: page.chooseFile(cls)
             onTestRequested: page.test(source, cls)
@@ -166,6 +191,7 @@ KCM.SimpleKCM {
             onSoundToggled: on => page.cfg_soundChanged = on
             available: page.soundAvailable
             fileChecks: page.fileChecks
+            themeSounds: page.themeSounds
             onSourcePicked: picked => page.setSource(cls, picked)
             onCustomFileRequested: page.chooseFile(cls)
             onTestRequested: page.test(source, cls)
@@ -183,6 +209,7 @@ KCM.SimpleKCM {
             onSoundToggled: on => page.cfg_soundWaiting = on
             available: page.soundAvailable
             fileChecks: page.fileChecks
+            themeSounds: page.themeSounds
             onSourcePicked: picked => page.setSource(cls, picked)
             onCustomFileRequested: page.chooseFile(cls)
             onTestRequested: page.test(source, cls)
@@ -208,6 +235,7 @@ KCM.SimpleKCM {
         property string source
         property bool available: true      // canberra-gtk-play is installed
         property var fileChecks: ({})      // fileOk per absolute path
+        property var themeSounds: []       // list-sounds entries
 
         signal notifyToggled(bool on)
         signal soundToggled(bool on)
@@ -215,7 +243,7 @@ KCM.SimpleKCM {
         signal customFileRequested()
         signal testRequested()
 
-        readonly property var options: ConfigPages.soundOptions(source, cls)
+        readonly property var options: ConfigPages.soundOptions(source, cls, themeSounds)
         readonly property var parsed: ConfigPages.parseSource(source, cls)
         // true/false once check-sound answered for a custom file, else undefined.
         readonly property var fileOk: parsed.kind === "file" ? fileChecks[parsed.value] : undefined
@@ -223,6 +251,8 @@ KCM.SimpleKCM {
         function optionText(option) {
             if (option.kind === ConfigPages.CUSTOM)
                 return i18n("Custom file…");
+            if (option.id)
+                return Labels.soundEventText(option.id);
             if (option.kind === "file")
                 return i18nc("sound source: a custom file name", "File: %1", ConfigPages.baseName(option.value));
             return Labels.soundEventText(option.value);
@@ -270,10 +300,8 @@ KCM.SimpleKCM {
                     if (option.kind === ConfigPages.CUSTOM) {
                         group.selectCurrent();
                         group.customFileRequested();
-                    } else if (option.kind === "event") {
-                        group.sourcePicked(ConfigPages.eventSource(option.value));
-                        group.selectCurrent();
                     } else {
+                        group.sourcePicked(ConfigPages.optionSource(option));
                         group.selectCurrent();
                     }
                 }

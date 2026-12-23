@@ -83,7 +83,39 @@ TestCase {
 
         const custom = ConfigPages.soundOptions("event:phone-incoming-call", "waiting");
         const idx = ConfigPages.optionIndex(custom, "event:phone-incoming-call", "waiting");
-        compare(custom[idx], { kind: "event", value: "phone-incoming-call" });
+        compare(custom[idx], { kind: "event", value: "phone-incoming-call", id: "phone-incoming-call" });
+    }
+
+    // UT-127: the picker lists the system theme sounds from `radar.py list-sounds`.
+    function test_ut127_sound_options_from_list() {
+        const sounds = [
+            { id: "bell", source: "event:bell" },
+            { id: "pop", source: "file:/usr/share/sounds/other/stereo/pop.oga" },
+            { id: "bad", source: "event:a b" },
+            { id: "", source: "event:x" }
+        ];
+        const opts = ConfigPages.soundOptions("event:bell", "changed", sounds);
+        compare(opts, [{ kind: "event", value: "bell", id: "bell" },
+                       { kind: "file", value: "/usr/share/sounds/other/stereo/pop.oga", id: "pop" },
+                       { kind: ConfigPages.CUSTOM, value: "" }]);
+        compare(ConfigPages.optionIndex(opts, "file:/usr/share/sounds/other/stereo/pop.oga", "changed"), 1);
+        compare(ConfigPages.optionSource(opts[0]), "event:bell");
+        compare(ConfigPages.optionSource(opts[1]), "file:/usr/share/sounds/other/stereo/pop.oga");
+        compare(ConfigPages.optionSource(opts[2]), "");
+        // the stored default not in the list is still offered (and selected)
+        const kept = ConfigPages.soundOptions("event:message-attention", "needs_me", sounds);
+        compare(ConfigPages.optionIndex(kept, "event:message-attention", "needs_me"), 2);
+        // an empty list falls back to THEME_SOUNDS
+        compare(ConfigPages.soundOptions("event:bell", "changed", []).length, ConfigPages.THEME_SOUNDS.length + 1);
+        compare(ConfigPages.listSoundsCommand("/x y/radar.py"), "python3 '/x y/radar.py' list-sounds");
+    }
+
+    function test_dialog_folder() {
+        compare(ConfigPages.dialogFolder("file:/home/u/My Sounds/a.oga", "needs_me", "/usr/share/sounds/ocean/stereo"),
+                "file:///home/u/My%20Sounds");
+        compare(ConfigPages.dialogFolder("event:bell", "needs_me", "/usr/share/sounds/ocean/stereo"),
+                "file:///usr/share/sounds/ocean/stereo");
+        compare(ConfigPages.dialogFolder("event:bell", "needs_me", null), "file:///usr/share/sounds");
     }
 
     function test_paths_and_names() {
@@ -93,6 +125,7 @@ TestCase {
         compare(ConfigPages.fileSource("/a.oga"), "file:/a.oga");
         compare(ConfigPages.eventSource("bell"), "event:bell");
         compare(Labels.soundEventText("message-attention"), "Attention");
-        compare(Labels.soundEventText("phone-incoming-call"), "phone-incoming-call");
+        compare(Labels.soundEventText("phone-incoming-call"), "Phone incoming call");
+        compare(Labels.soundEventText(""), "");
     }
 }

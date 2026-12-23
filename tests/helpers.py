@@ -23,7 +23,7 @@ NOW = "2026-12-23T18:00:00Z"
 def node(node_id="PR_1", *, kind="pr", repo="acme/api", number=1, title="Title", author="alice",
          author_type="User", draft=False, state="OPEN", updated="2026-12-23T17:00:00Z", decision=None,
          checks=None, mergeable="MERGEABLE", requests=(), assignees=(), comment=None, review=None,
-         relations=("authored",), assigned_at=None):
+         relations=("authored",), assigned_at=None, created="2026-12-01T09:00:00Z"):
     """A normalized (persisted) Node, as classify consumes it."""
 
     def event(spec):
@@ -42,6 +42,7 @@ def node(node_id="PR_1", *, kind="pr", repo="acme/api", number=1, title="Title",
         "author": {"login": author, "type": author_type} if author else None,
         "isDraft": draft,
         "state": state,
+        "createdAt": created,
         "updatedAt": updated,
         "reviewDecision": decision if kind == "pr" else None,
         "checks": checks if kind == "pr" else None,

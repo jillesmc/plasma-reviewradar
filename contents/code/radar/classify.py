@@ -76,6 +76,7 @@ class Item:
     facts: dict = field(compare=False)
     updated_at: str = ""
     teams: tuple = ()
+    created_at: str = ""  # popup sort only; never a fingerprint fact
 
 
 # --------------------------------------------------------------------------
@@ -145,6 +146,7 @@ def normalize(raw_node: dict) -> dict:
         "author": _actor(raw_node.get("author")),
         "isDraft": bool(raw_node.get("isDraft")) if is_pr else False,
         "state": raw_node.get("state") or "OPEN",
+        "createdAt": raw_node.get("createdAt"),
         "updatedAt": raw_node.get("updatedAt"),
         "reviewDecision": raw_node.get("reviewDecision") if is_pr else None,
         "checks": checks,
@@ -360,6 +362,7 @@ def classify_node(node: dict, login: str, settings: Settings, seen_at: str | Non
         facts=facts,
         updated_at=node.get("updatedAt") or "",
         teams=teams,
+        created_at=node.get("createdAt") or "",
     )
 
 

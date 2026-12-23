@@ -17,7 +17,7 @@ LATER = "2026-12-23T18:10:00Z"   # past fullInterval (180 s): the full query is 
 LATER2 = "2026-12-23T18:20:00Z"
 LATER3 = "2026-12-23T18:30:00Z"
 ITEM_KEYS = {"id", "kind", "repo", "number", "title", "url", "author", "isDraft", "state", "relations", "teams",
-             "status", "section", "reasons", "changed", "change", "terminal", "updatedAt"}
+             "status", "section", "reasons", "changed", "change", "terminal", "createdAt", "updatedAt"}
 TOP_KEYS = {"schema", "seq", "ok", "host", "account", "instance", "fetchedAt", "source", "notifications",
             "nextPollAt", "rate", "dnd", "counts", "truncated", "items", "silenced", "events", "warnings", "error"}
 
@@ -46,6 +46,10 @@ class PollTests(CliTestCase):
         self.assertEqual((snap["ok"], snap["source"], snap["account"], snap["instance"]), (True, "graphql", "octocat", "42"))
         for item in snap["items"]:
             self.assertEqual(set(item), ITEM_KEYS)
+        self.assertEqual(by_id(snap)["PR_kwDOAbc123"]["createdAt"], "2026-12-02T09:00:00Z")
+        # createdAt is a scalar on the fetched objects: the query document asks for it, the fake's
+        # rateLimit.cost (the recorded 14 points) is unchanged.
+        self.assertEqual(snap["rate"]["lastCost"], 14)
 
     def test_it004_merged_and_deleted(self):
         """IT-004: absent PR with lookup MERGED -> terminal in items; act seen removes it; lookup null -> gone silently."""
@@ -488,6 +492,39 @@ class ActTests(CliTestCase):
         changed = [item["id"] for item in out["items"] if item["changed"]]
         self.assertEqual(changed, ["PR_kwDOAbc123"])
         self.assertEqual((out["counts"]["anyChanged"], out["counts"]["changed"]), (1, 0))
+
+    def test_it027_act_unseen(self):
+        """IT-027: act unseen -> changed again (code unseen), persisted; later polls on the same data keep it
+        changed and announce nothing, even with every popup and sound on; act seen clears it."""
+        loud = json.dumps({"notifyChanged": True, "notifyWaiting": True, "soundWaiting": True})
+        env = self.make_env()
+        first = env.run("poll", "--instance", "42", "--settings", loud)
+        waiting = next(i["id"] for i in first["items"] if i["section"] == "waiting")
+        needs = next(i["id"] for i in first["items"] if i["section"] == "needs_me")
+        out = env.run("act", "--instance", "42", "--settings", loud, "unseen", waiting, needs)
+        items = by_id(out)
+        self.assertEqual((items[waiting]["changed"], items[waiting]["change"], items[waiting]["section"]),
+                         (True, {"code": "unseen"}, "changed"))
+        self.assertEqual((items[needs]["changed"], items[needs]["section"]), (True, "needs_me"))
+        self.assertEqual((out["counts"]["anyChanged"], out["counts"]["changed"]), (2, 1))
+        self.assertEqual((out["source"], out["events"]["popups"], out["events"]["sound"]), ("cache", [], None))
+        entry = env.state_file("github.com-octocat-42.json")["items"][waiting]
+        self.assertEqual(entry["pendingChange"], {"code": "unseen"})
+        self.assertIn("changed", entry["notified"])
+        for now in (LATER, LATER2):
+            again = env.run("poll", "--instance", "42", "--settings", loud, RADAR_NOW=now)
+            self.assertEqual(again["source"], "graphql")
+            self.assertEqual((again["events"]["popups"], again["events"]["summary"], again["events"]["sound"]),
+                             ([], None, None))
+            self.assertEqual((by_id(again)[waiting]["changed"], by_id(again)[waiting]["change"]),
+                             (True, {"code": "unseen"}))
+        seen = env.run("act", "--instance", "42", "seen", waiting, needs, RADAR_NOW=LATER2)
+        self.assertFalse(by_id(seen)[waiting]["changed"])
+        self.assertEqual(by_id(seen)[waiting]["section"], "waiting")
+        self.assertIsNone(env.state_file("github.com-octocat-42.json")["items"][waiting]["pendingChange"])
+        unknown = env.run("act", "--instance", "42", "unseen", "NOPE", RADAR_NOW=LATER2)
+        self.assertEqual(unknown["warnings"], ["unknown_item"])
+        env.run("act", "--instance", "42", "unseen", expect_code=2)
 
 
     def test_it008_snooze_mute_unmute(self):

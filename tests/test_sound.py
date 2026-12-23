@@ -96,3 +96,89 @@ class CheckSoundCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ListSounds(unittest.TestCase):
+    """`list-sounds` (_dx.md CLI): sound-theme files across the XDG data dirs, for the settings picker."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.home, self.sys, self.cfg = root / "home-data", root / "usr-share", root / "config"
+        self.cfg.mkdir()
+        self.sounds(self.sys, "ocean", "message-attention.oga", "bell.oga", "bell.oga.license", "dialog-warning.oga")
+        self.sounds(self.sys, "freedesktop", "bell.oga", "message.oga", "complete.oga")
+        self.sounds(self.home, "ocean", "bell.ogg")  # a user override wins over the system file
+        (self.sys / "sounds" / "README").write_text("x")
+
+    def sounds(self, base, theme, *names):
+        stereo = base / "sounds" / theme / "stereo"
+        stereo.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (stereo / name).write_bytes(b"OggS")
+        return stereo
+
+    def env(self, **extra):
+        env = {"XDG_DATA_HOME": str(self.home), "XDG_DATA_DIRS": str(self.sys), "XDG_CONFIG_HOME": str(self.cfg),
+               "XDG_CONFIG_DIRS": str(self.cfg / "none")}
+        env.update(extra)
+        return env
+
+    def test_ut124_default_chain_dedupes_and_sorts(self):
+        """UT-124: no KDE theme set -> ocean then freedesktop; deduped by id (theme order, then data dir order),
+        sorted by id; .license and other files skipped; every id stored as event:<id>; folder = ocean stereo."""
+        from radar.sound import list_sounds
+        out = list_sounds(self.env())
+        self.assertEqual((out["theme"], out["themes"]), ("ocean", ["ocean", "freedesktop"]))
+        self.assertEqual([s["id"] for s in out["sounds"]],
+                         ["bell", "complete", "dialog-warning", "message", "message-attention"])
+        by_id = {s["id"]: s for s in out["sounds"]}
+        self.assertEqual(by_id["bell"]["file"], str(self.home / "sounds" / "ocean" / "stereo" / "bell.ogg"))
+        self.assertEqual((by_id["complete"]["theme"], by_id["complete"]["source"]), ("freedesktop", "event:complete"))
+        self.assertEqual(by_id["message-attention"]["source"], "event:message-attention")
+        self.assertEqual(out["folder"], str(self.home / "sounds" / "ocean" / "stereo"))
+
+    def test_ut125_kde_theme_first_with_inherits(self):
+        """UT-125: kdeglobals [Sounds] Theme=mine (inherits ocean) -> mine, ocean, freedesktop; mine's files win;
+        ocean ids stay event ids (inherited); a theme outside the chain cannot be resolved by the player, so with
+        Theme=other (no inherits) ocean-only sounds are stored as file:<path>."""
+        from radar.sound import list_sounds
+        mine = self.sounds(self.sys, "mine", "bell.wav", "ding.flac")
+        (mine.parent / "index.theme").write_text("[Sound Theme]\nName=Mine\nInherits=ocean\n")
+        (self.cfg / "kdeglobals").write_text("[General]\nColorScheme=X\n\n[Sounds]\nTheme=mine\n")
+        out = list_sounds(self.env())
+        self.assertEqual(out["themes"], ["mine", "ocean", "freedesktop"])
+        by_id = {s["id"]: s for s in out["sounds"]}
+        self.assertEqual((by_id["bell"]["theme"], by_id["ding"]["source"]), ("mine", "event:ding"))
+        self.assertEqual(by_id["message-attention"]["source"], "event:message-attention")
+        self.assertEqual(out["folder"], str(mine))
+        self.sounds(self.sys, "other", "pop.oga")
+        (self.cfg / "kdeglobals").write_text("[Sounds]\nTheme=other\n")
+        out = list_sounds(self.env())
+        by_id = {s["id"]: s for s in out["sounds"]}
+        self.assertEqual(out["themes"], ["other", "ocean", "freedesktop"])
+        self.assertEqual(by_id["pop"]["source"], "event:pop")
+        self.assertEqual(by_id["dialog-warning"]["source"],
+                         "file:" + str(self.sys / "sounds" / "ocean" / "stereo" / "dialog-warning.oga"))
+        self.assertEqual(by_id["complete"]["source"], "event:complete")  # freedesktop is always resolvable
+
+    def test_ut126_unsafe_theme_and_nothing_installed(self):
+        """UT-126: a theme name with a path is ignored; no sound dirs at all -> empty list, folder null."""
+        from radar.sound import list_sounds
+        (self.cfg / "kdeglobals").write_text("[Sounds]\nTheme=../../etc\n")
+        self.assertEqual(list_sounds(self.env())["themes"], ["ocean", "freedesktop"])
+        empty = Path(self.tmp.name) / "empty"
+        out = list_sounds(self.env(XDG_DATA_HOME=str(empty), XDG_DATA_DIRS=str(empty / "x")))
+        self.assertEqual((out["sounds"], out["folder"]), ([], None))
+
+    def test_it028_cli(self):
+        """IT-028: `radar.py list-sounds` prints the JSON document (exit 0) using the process XDG dirs."""
+        env = dict(os.environ, **self.env())
+        proc = subprocess.run([sys.executable, str(RADAR), "list-sounds"], env=env, capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertEqual(set(out), {"theme", "themes", "folder", "sounds"})
+        self.assertEqual(len(out["sounds"]), 5)
+        self.assertEqual(set(out["sounds"][0]), {"id", "theme", "file", "source"})

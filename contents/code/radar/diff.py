@@ -7,6 +7,7 @@ No I/O. Responsibilities:
   diff        -- changed flag and change summary, sections, transitions with
                  notified keys, counts, silenced lists and events;
   apply_seen  -- the user's seen acknowledgement (user fields only);
+  apply_unseen -- the user's "mark as unseen" (a pending change kept until seen);
   apply_snooze / apply_mute -- the snooze and mute user fields (S6 act verbs).
 """
 
@@ -27,6 +28,7 @@ TRANSITION_CLASS = {"entered_needs_me": "needs_me", "became_changed": "changed",
 CLASS_PRIORITY = ("needs_me", "changed", "waiting")
 COALESCE_OVER = 3             # more popups than this in one poll collapse into one summary
 CHANGED_MARK = "changed"      # notified marker held while `changed` is true, whatever the status
+UNSEEN_CHANGE = "unseen"      # pendingChange code of an item the user marked as unseen
 CHECK_LABELS = {"SUCCESS": "passing", "FAILURE": "failing", "ERROR": "failing", "PENDING": "running",
                 "EXPECTED": "running", "": "none"}
 
@@ -420,6 +422,7 @@ def _view(item: Item, section: str, changed: bool, change: dict | None, terminal
         "changed": changed,
         "change": change,
         "terminal": terminal,
+        "createdAt": item.created_at,
         "updatedAt": item.updated_at,
     }
 
@@ -469,6 +472,8 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             changed, change = True, {"code": terminal.lower()}
         elif ended:
             changed, change = True, dict(ended)
+        elif (entry.get("pendingChange") or {}).get("code") == UNSEEN_CHANGE:
+            changed, change = _unseen_change(entry, item, login, team)
         elif entry.get("pendingChange"):
             changed, change = True, dict(entry["pendingChange"])
         elif entry.get("seenFingerprint") is None:
@@ -544,6 +549,25 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
         events = build_events(transitions, settings, dnd, catch_up=catch_up)
     return DiffResult(state=state, visible=rows, transitions=transitions, events=events, counts=counts,
                       silenced=silenced)
+
+
+def _unseen_change(entry: dict, item: Item, login: str, team: bool) -> tuple[bool, dict | None]:
+    """(changed, change) of an entry the user marked as unseen.
+
+    It stays changed until seen (open, mark seen, mark all seen): an unchanged
+    fingerprint never clears it. A later GitHub change by someone else is named
+    as usual. My own comment or review after the mark is an implicit seen (the
+    same rule as for any change), so it clears the mark: acting on the item is
+    revisiting it.
+    """
+    if own_change_only(entry.get("seenFacts"), item.facts, login, team):
+        entry["seenFingerprint"] = item.fingerprint
+        entry["seenFacts"] = dict(item.facts)
+        entry["pendingChange"] = None
+        return False, None
+    if entry.get("seenFingerprint") not in (None, item.fingerprint):
+        return True, describe_change(entry.get("seenFacts"), item.facts, login)
+    return True, {"code": UNSEEN_CHANGE}
 
 
 def _pick_transition(item: Item, new_keys: list[str], change: dict | None) -> list[Transition]:
@@ -633,6 +657,31 @@ def apply_seen(state: dict, ids, now: datetime) -> tuple[dict, list[str]]:
         entry["seenFacts"] = dict(entry.get("facts") or {})
         entry["seenAt"] = stamp
         entry["pendingChange"] = None
+    return state, unknown
+
+
+def apply_unseen(state: dict, ids) -> tuple[dict, list[str]]:
+    """Mark ids as unseen: the item shows as changed again until it is seen.
+
+    Stored as pendingChange {"code": "unseen"}, which only seen (or a baseline)
+    clears. The changed marker is recorded as already notified, so neither this
+    act nor a later poll announces the item: no popup, no sound. An item that
+    already carries a pending change, or is merged/closed, is changed until seen
+    anyway and keeps its own change. seenAt is kept, so the reasons that depend
+    on it (new_comment, assigned) are not revived. Returns (state, unknown ids).
+    """
+    state = copy.deepcopy(state)
+    items = state.setdefault("items", {})
+    unknown = []
+    for item_id in ids:
+        entry = _target(items, item_id)
+        if entry is None:
+            unknown.append(item_id)
+            continue
+        if entry.get("terminal") or entry.get("pendingChange"):
+            continue
+        entry["pendingChange"] = {"code": UNSEEN_CHANGE}
+        entry["notified"] = sorted(set(entry.get("notified") or []) | {CHANGED_MARK})
     return state, unknown
 
 

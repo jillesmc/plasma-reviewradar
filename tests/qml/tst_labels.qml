@@ -24,6 +24,24 @@ TestCase {
         compare(Labels.changeText(null), "");
     }
 
+    // Sort menu wording (one label per Filters.SORT_ORDERS entry) and the button tooltip.
+    function test_sort_texts() {
+        compare(["priority", "recent", "oldest", "repo", "created"].map(o => Labels.sortText(o)),
+                ["Priority", "Most recent activity", "Waiting longest", "Repository (A–Z)", "Newest created"]);
+        compare(Labels.sortButtonText("oldest"), "Sort: Waiting longest");
+        compare(Labels.sortText("x"), "x");
+    }
+
+    // Mark as unseen: the menu toggle wording and the row line (no "Changed:" prefix).
+    function test_unseen_texts() {
+        compare(Labels.seenToggleText(true), "Mark seen");
+        compare(Labels.seenToggleText(false), "Mark as unseen");
+        compare(Labels.changeText({ code: "unseen" }), "Marked as unseen");
+        compare(Labels.changeLine({ code: "unseen" }), "Marked as unseen");
+        compare(Labels.changeLine({ code: "merged" }), "Changed: Merged");
+        compare(Labels.changeLine(null), "");
+    }
+
     // S6: snooze menu choices, copy confirmations, silenced footer line, Muted page rows.
     function test_item_action_texts() {
         compare(["1h", "4h", "tomorrow", "change"].map(k => Labels.snoozeText(k)),

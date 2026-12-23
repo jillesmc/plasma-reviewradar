@@ -4,12 +4,14 @@
     radar.py poll  --host HOST --instance ID [--settings JSON] [--force] [--dry-run]
     radar.py act   --host HOST --instance ID [--settings JSON] seen ID [ID...]
     radar.py act   --host HOST --instance ID [--settings JSON] seen-all [--except ID...]
+    radar.py act   --host HOST --instance ID [--settings JSON] unseen ID [ID...]
     radar.py act   --host HOST --instance ID snooze ID (--for 1h|4h | --until-tomorrow | --until-change)
     radar.py act   --host HOST --instance ID mute ID
     radar.py act   --host HOST --instance ID unmute ID
     radar.py act   --host HOST --instance ID reset
     radar.py state --host HOST --instance ID
     radar.py check-sound (--event ID | --file PATH)
+    radar.py list-sounds
 
 Every verb prints exactly one JSON document to stdout (codes and parameters,
 never user-facing text) and diagnostics to stderr. Exit 0 whenever JSON was
@@ -23,7 +25,7 @@ import sys
 from radar import dnd
 from radar.poller import act, poll, read_state, reset
 from radar.settings import parse_settings
-from radar.sound import check_sound
+from radar.sound import check_sound, list_sounds
 
 
 def _settings_json(text: str) -> dict:
@@ -68,6 +70,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_all = actions.add_parser("seen-all", help="mark every visible item seen")
     _common(p_all, nested=True)
     p_all.add_argument("--except", dest="except_ids", nargs="*", default=[], metavar="ID")
+    p_unseen = actions.add_parser("unseen", help="mark items unseen (changed again until seen, no notification)")
+    _common(p_unseen, nested=True)
+    p_unseen.add_argument("ids", nargs="+", metavar="ID")
     p_snooze = actions.add_parser("snooze", help="hide an item until a time or until it changes")
     _common(p_snooze, nested=True)
     p_snooze.add_argument("id", metavar="ID")
@@ -93,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
     which = p_sound.add_mutually_exclusive_group(required=True)
     which.add_argument("--event", metavar="ID", help="theme sound event id, e.g. message-attention")
     which.add_argument("--file", metavar="PATH", help="custom sound file to validate")
+    p_list = verbs.add_parser("list-sounds", help="list the system theme sounds for the settings page")
+    _common(p_list)
     return parser
 
 
@@ -105,14 +112,16 @@ def main(argv=None) -> int:
         out = read_state(args.host, args.instance)
     elif args.verb == "check-sound":
         out = check_sound(file=args.file, dnd_on=dnd.inhibited())
+    elif args.verb == "list-sounds":
+        out = list_sounds()
     elif args.action == "reset":
         out = reset(args.host, args.instance)
     elif args.action == "snooze":
         out = act(args.host, args.instance, settings, "snooze", ids=[args.id], snooze=args.snooze)
     elif args.action in ("mute", "unmute"):
         out = act(args.host, args.instance, settings, args.action, ids=[args.id])
-    elif args.action == "seen":
-        out = act(args.host, args.instance, settings, "seen", ids=args.ids)
+    elif args.action in ("seen", "unseen"):
+        out = act(args.host, args.instance, settings, args.action, ids=args.ids)
     else:
         out = act(args.host, args.instance, settings, "seen-all", except_ids=args.except_ids)
     json.dump(out, sys.stdout, ensure_ascii=False)

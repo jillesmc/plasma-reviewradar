@@ -35,8 +35,14 @@ def event(login, at, kind="User", review=False):
     return out
 
 
+def created_at(number):
+    """Default createdAt: a distinct day in December 2026 per item number (sorting fixture)."""
+    return f"2026-12-{number % 20 + 1:02d}T09:00:00Z"
+
+
 def pr(node_id, repo, number, title, author, *, updated, author_type="User", draft=False, state="OPEN",
-       decision=None, checks=None, mergeable="MERGEABLE", requests=(), assignees=(), comment=None, review=None):
+       decision=None, checks=None, mergeable="MERGEABLE", requests=(), assignees=(), comment=None, review=None,
+       created=None):
     owner_url = f"https://github.com/{repo}/pull/{number}"
     return {
         "__typename": "PullRequest",
@@ -46,6 +52,7 @@ def pr(node_id, repo, number, title, author, *, updated, author_type="User", dra
         "url": owner_url,
         "isDraft": draft,
         "state": state,
+        "createdAt": created or created_at(number),
         "updatedAt": updated,
         "repository": {"nameWithOwner": repo},
         "author": actor(author, author_type) if author else None,
@@ -63,7 +70,7 @@ def pr(node_id, repo, number, title, author, *, updated, author_type="User", dra
     }
 
 
-def issue(node_id, repo, number, title, author, *, updated, state="OPEN", assignees=(), comment=None):
+def issue(node_id, repo, number, title, author, *, updated, state="OPEN", assignees=(), comment=None, created=None):
     return {
         "__typename": "Issue",
         "id": node_id,
@@ -71,6 +78,7 @@ def issue(node_id, repo, number, title, author, *, updated, state="OPEN", assign
         "title": title,
         "url": f"https://github.com/{repo}/issues/{number}",
         "state": state,
+        "createdAt": created or created_at(number),
         "updatedAt": updated,
         "repository": {"nameWithOwner": repo},
         "author": actor(author) if author else None,

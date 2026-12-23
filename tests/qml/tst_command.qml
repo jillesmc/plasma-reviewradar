@@ -99,6 +99,15 @@ TestCase {
         compare(except.slice(-4), ["seen-all", "--except", "X1", "X2"]);
     }
 
+    // Mark as unseen: ids are shell-quoted like seen; an unknown verb builds nothing.
+    function test_unseen_command() {
+        const unseen = shellSplit(Command.actCommand("/r.py", "github.com", "7", {}, "unseen", ["PR_a", "I_b'c $(x)"]));
+        compare(unseen.slice(2), ["act", "--host", "github.com", "--instance", "7", "--settings", "{}",
+                                  "unseen", "PR_a", "I_b'c $(x)"]);
+        compare(Command.actCommand("/r.py", "github.com", "7", {}, "unseen; rm -rf ~", ["PR_a"]), "");
+        compare(Command.actCommand("/r.py", "github.com", "7", {}, "reset", []), "");
+    }
+
     // S6: snooze, mute and unmute act commands survive the shell; an unknown snooze kind builds nothing.
     function test_snooze_and_mute_commands() {
         const argv = (cmd) => shellSplit(cmd).slice(3);

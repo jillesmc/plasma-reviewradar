@@ -40,10 +40,12 @@ PlasmaExtras.Representation {
     // and the search text (owned by main.qml).
     property var filterView: Filters.apply([], {}, "")
     property var filters: Filters.normalize({})
+    property string sortOrder: "priority"
     property string searchText: ""
 
     signal openItem(var item)
     signal markSeen(string itemId)
+    signal markUnseen(string itemId)
     signal snoozeItem(string itemId, string kind)
     signal muteItem(string itemId)
     signal markAllSeen()
@@ -53,6 +55,7 @@ PlasmaExtras.Representation {
     signal closeRequested()
     signal searchEdited(string text)
     signal toggleFilter(string group, string value)
+    signal sortRequested(string order)
     signal clearFilters()
 
     // Only listed items are marked: hidden ones go to --except (US-009.AC-1).
@@ -88,6 +91,9 @@ PlasmaExtras.Representation {
     // The search field shows whenever there is something to search.
     readonly property bool searchVisible: hasData && filterView.total > 0
     readonly property bool hiddenBannerVisible: hasData && filterView.hidden > 0
+    // Section of the first listed row (the model mirrors filterView.visible): its
+    // header gets no extra space above it.
+    readonly property string firstSection: filterView.visible.length > 0 ? filterView.visible[0].section : ""
     // The mark-all confirmation is shown for 3 s after Mark all as seen.
     property bool markedVisible: false
 
@@ -205,6 +211,7 @@ PlasmaExtras.Representation {
         host: view.host
         onOpenRequested: item => view.openItem(item)
         onMarkSeenRequested: itemId => view.markSeen(itemId)
+        onMarkUnseenRequested: itemId => view.markUnseen(itemId)
         onSnoozeRequested: (itemId, kind) => view.snoozeItem(itemId, kind)
         onMuteRequested: itemId => view.muteItem(itemId)
         onCopyRequested: (text, kind) => view.copyText(text, kind)
@@ -286,6 +293,26 @@ PlasmaExtras.Representation {
                 }
                 PlasmaComponents3.ToolTip.text: view.canMarkAll ? markAllButton.text : i18n("Nothing to mark")
                 PlasmaComponents3.ToolTip.visible: markAllHover.hovered
+            }
+
+            // Sort inside each section (the sections themselves stay fixed).
+            PlasmaComponents3.ToolButton {
+                id: sortButton
+                icon.name: "view-sort"
+                display: PlasmaComponents3.AbstractButton.IconOnly
+                text: i18n("Sort")
+                checked: sortMenu.visible
+                Accessible.name: text
+                Accessible.description: Labels.sortButtonText(view.sortOrder)
+                onClicked: sortMenu.popup(sortButton, 0, sortButton.height)
+                PlasmaComponents3.ToolTip.text: Labels.sortButtonText(view.sortOrder)
+                PlasmaComponents3.ToolTip.visible: hovered && !sortMenu.visible
+
+                SortMenu {
+                    id: sortMenu
+                    current: view.sortOrder
+                    onSortRequested: order => view.sortRequested(order)
+                }
             }
 
             PlasmaComponents3.ToolButton {
@@ -486,6 +513,7 @@ PlasmaExtras.Representation {
                     required property string section
                     width: ListView.view ? ListView.view.width : implicitWidth
                     sectionKey: section
+                    first: section === view.firstSection
                     count: view.filterView.sections[section] ? view.filterView.sections[section].visible : 0
                     total: view.filterView.sections[section] ? view.filterView.sections[section].total : 0
                     collapsed: view.isCollapsed(section)

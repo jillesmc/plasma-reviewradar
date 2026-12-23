@@ -12,7 +12,7 @@ var SETTINGS_KEYS = [
     "soundNeedsMe", "soundChanged", "soundWaiting",
     "soundNeedsMeSource", "soundChangedSource", "soundWaitingSource",
     "filterTypes", "filterRelations", "filterSections", "filterReasons", "filterRepos",
-    "collapsedSections"
+    "collapsedSections", "sortOrder"
 ];
 
 // POSIX single-quote quoting: the command string goes through `sh -c`.
@@ -59,9 +59,15 @@ function pollCommand(script, host, instance, settings, force) {
 // `act snooze` flag per menu choice (_dx.md CLI › act).
 var SNOOZE_FLAGS = { "1h": "--for 1h", "4h": "--for 4h", "tomorrow": "--until-tomorrow", "change": "--until-change" };
 
-// verb: "seen" (ids required), "seen-all" (ids are the --except list),
-// "snooze" (one id; snooze is a SNOOZE_FLAGS key), "mute" or "unmute" (one id).
+// `act` verbs the widget sends (_dx.md CLI › act); anything else builds nothing.
+var ACT_VERBS = ["seen", "seen-all", "unseen", "snooze", "mute", "unmute"];
+
+// verb: "seen" or "unseen" (ids required), "seen-all" (ids are the --except
+// list), "snooze" (one id; snooze is a SNOOZE_FLAGS key), "mute" or "unmute"
+// (one id). Every id goes through shq().
 function actCommand(script, host, instance, settings, verb, ids, snooze) {
+    if (ACT_VERBS.indexOf(verb) < 0)
+        return "";
     var parts = _base(script, "act", host, instance, settings);
     parts.push(verb);
     ids = ids || [];

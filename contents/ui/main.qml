@@ -63,7 +63,9 @@ PlasmoidItem {
         filterReasons: Plasmoid.configuration.filterReasons,
         filterRepos: Plasmoid.configuration.filterRepos
     })
-    readonly property var filterView: Filters.apply(snapshot ? snapshot.items : [], viewFilters, searchText)
+    // Popup sort order inside each section (persisted; list only, like the filters).
+    readonly property string sortOrder: Filters.normalizeSort(Plasmoid.configuration.sortOrder)
+    readonly property var filterView: Filters.apply(snapshot ? snapshot.items : [], viewFilters, searchText, sortOrder)
     // resetAt while the primary rate limit is exhausted: refresh is disabled (US-032.AC-2).
     readonly property string refreshBlockedUntil: Command.refreshBlockedUntil(snapshot, nowMs)
 
@@ -158,6 +160,11 @@ PlasmoidItem {
 
     function markSeen(id) {
         act("seen", [id]);
+    }
+
+    // Shows a seen item as changed again until it is seen; no notification.
+    function markUnseen(id) {
+        act("unseen", [id]);
     }
 
     // Marks every listed item seen; items hidden by the view filters or the
@@ -354,9 +361,11 @@ PlasmoidItem {
         collapsedSections: root.collapsedSections
         filterView: root.filterView
         filters: root.viewFilters
+        sortOrder: root.sortOrder
         searchText: root.searchText
         onOpenItem: item => root.openItem(item)
         onMarkSeen: id => root.markSeen(id)
+        onMarkUnseen: id => root.markUnseen(id)
         onSnoozeItem: (id, kind) => root.act("snooze", [id], kind)
         onMuteItem: id => root.act("mute", [id])
         onMarkAllSeen: root.markAllSeen()
@@ -365,6 +374,7 @@ PlasmoidItem {
         onConfigureRequested: Plasmoid.internalAction("configure").trigger()
         onSearchEdited: text => root.searchText = text
         onToggleFilter: (group, value) => root.toggleFilter(group, value)
+        onSortRequested: order => Plasmoid.configuration.sortOrder = Filters.normalizeSort(order)
         onClearFilters: root.clearFilters()
         onCloseRequested: root.expanded = false
     }
