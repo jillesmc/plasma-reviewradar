@@ -208,7 +208,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 
 ### View filters (Spec: `_uiux.md` Component plan, `contents/ui/filters.js`)
 
-`filters.js` is a `.pragma library` file of pure functions with no Qt calls. It is tested with Qt Quick Test: `tests/qml/tst_filters.qml`, run by `/usr/lib/qt6/bin/qmltestrunner -input tests/qml`. The `checkout` helper lives in the same file.
+`filters.js` is a `.pragma library` file of pure functions with no Qt calls. It is tested with Qt Quick Test: `tests/qml/tst_filters.qml`, run by `/usr/lib/qt6/bin/qmltestrunner -input tests/qml`. The `checkout` helper lives in `contents/ui/command.js`, tested by `tests/qml/tst_command.qml`.
 
 - **UT-060** (happy): filter `types=["issue"]` over 3 PRs and 2 issues → 2 visible, `hidden=3`.
 - **UT-061** (happy): `sections=["needs_me"]` → per-section counts `{"needs_me":(2,2),"changed":(0,1),"waiting":(0,6)}`.
@@ -338,7 +338,7 @@ These are manual, scripted checklists run with the kde-widgets plugin. "Fixture 
   - Fixture `offline` after a good poll → the list stays, the banner reads "Offline — showing data from HH:MM", and the icon is dimmed with its badge kept.
   - Fixture `rate_exhausted` → the banner reads "GitHub rate limit reached — resumes at HH:MM" and refresh is disabled with a tooltip.
   - Fixture `crash` (fake makes `radar.py` exit 1) → the banner reads "Review Radar backend failed — see logs" and the previous list stays.
-- **E2E-013**: on the real account, run `pw apply`, keep the widget idle 10 min, and compare `gh api rate_limit --jq .resources.graphql.used` before and after → about 60 points at most (3–4 full runs of ~14), with no growth from 304 ticks.
+- **E2E-013**: on the real account, run `pw apply`, keep the widget idle 10 min, and compare `gh api rate_limit --jq .resources.graphql.used` before and after → about 85 points at most (3–4 full runs of ~21), with no growth from 304 ticks.
 - **E2E-014**: fixture `slow` (the fake sleeps 40 s) with `notificationsInterval=60` and repeated middle-clicks → `ps` shows at most one `radar.py poll` process for the instance at any time; after about 25 s the backend returns an `offline` error snapshot, so the 45 s watchdog never fires.
 
 ### Notifications and sound (US-017–US-020)

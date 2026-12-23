@@ -153,7 +153,7 @@ Companions:
 - **Context menu** (`PlasmaExtras.Menu`):
   - Open;
   - Mark seen;
-  - Snooze ▸ 1 hour / 4 hours / Tomorrow (09:00) / Until it changes;
+  - a titled *Snooze* section with 1 hour / 4 hours / Tomorrow (09:00) / Until it changes (`PlasmaExtras.Menu` has no submenus, so the four choices sit under a section header);
   - Copy link;
   - Copy checkout command (PR only, absent otherwise);
   - separator;
@@ -190,7 +190,7 @@ Companions:
 
 - **Change**: a small-font `RowLayout`:
   - left: `Updated 1 min ago`, and on hover `API 4 876/5 000 · next check 18:04`;
-  - right: silenced counts "3 out of scope · 1 snoozed · 0 muted", where each count is clickable and opens the relevant settings page or the snoozed list;
+  - right: silenced counts "3 out of scope · 1 snoozed" (zero counts left out), where each count is clickable and opens the relevant settings page or the snoozed list;
   - a truncation line when `truncated` is non-empty ("Showing 200 of 260 authored PRs");
   - a low-budget line in `neutralTextColor` (US-032.AC-1).
 - **States to design**: fresh, stale (with error), low budget, truncated, nothing silenced (counts hidden).

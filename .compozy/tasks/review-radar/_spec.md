@@ -64,7 +64,7 @@ Canonical catalog: [Full user stories](_user_stories.md)
    - **Scope** settings (config page) decide what is tracked at all. Items out of scope are invisible and silent.
    - **View** filters (popup filter menu) only narrow the visible list. They persist, and they are always disclosed by a "N hidden · Clear" banner.
 6. **Item actions**
-   - Open (also marks seen), mark seen, snooze (1 h / 4 h / tomorrow 09:00 / until it changes), copy URL, copy `gh pr checkout <n> -R owner/repo` (PRs only), mute.
+   - Open (also marks seen), mark seen, snooze (1 h / 4 h / tomorrow 09:00 / until it changes), copy URL, copy `gh pr checkout <n> -R owner/repo` (PRs only; on a host other than github.com, `gh pr checkout <url>`), mute.
 7. **Hybrid poller**
    - Every 60 s the backend checks the cheap `/notifications` endpoint with an ETag; a 304 costs nothing.
    - The full GraphQL query runs every 3 min, or earlier when notifications show activity. The early run never comes sooner than 60 s after the previous one.
@@ -94,7 +94,7 @@ Each poll fetches these open, non-archived sets for the authenticated account on
   - never appears in the popup lists;
   - never counts in the badge, dot or ring;
   - never notifies or plays a sound.
-  - The popup footer discloses silenced counts ("2 snoozed · 1 muted · 4 out of scope").
+  - The popup footer discloses silenced counts in the order out of scope · snoozed · muted ("4 out of scope · 2 snoozed · 1 muted"). Zero counts are left out, and the line is hidden when all are zero. Each silenced item counts once, by precedence out of scope > muted > snoozed.
 
 ### Status and reasons (evaluated in this order; first match decides status)
 
@@ -124,15 +124,19 @@ Each poll fetches these open, non-archived sets for the authenticated account on
 - "Human": the author's `__typename` is `User`, or the author login is in `botsAsHumans`. Any other author (`Bot`, `Mannequin`, or missing) is non-human. **A non-human action never creates `new_comment`**. It can only make the item `changed`.
 - **Changed**: each item has a fingerprint built **only from GitHub facts**: `reviewDecision`, checks state, `mergeable`, draft flag, `state`, latest comment/review author and timestamp, the requested-reviewer set and the assignee set. Derived values (status, reasons) and anything that depends on `seenAt` or on settings are excluded, so marking an item seen never makes it changed on the next poll.
   - `changed = (current fingerprint ≠ seen fingerprint)`. The seen fingerprint is stored when the user opens the item, marks it seen or marks all seen.
-  - A brand-new item gets `seen fingerprint = current` at baseline (first run), and `changed = true` otherwise.
-  - The change summary names the first differing field in human words ("CI: running → failing", "Approved", "New comment by @alice", "Merged").
+  - A brand-new item gets `seen fingerprint = current` at baseline (first run), and `changed = true` otherwise. Outside baseline its transition is the entry into its own status (`entered_needs_me` or `entered_waiting`), never `became_changed`, because `changed` was never false. A new waiting PR therefore follows the waiting popup and sound settings (off by default).
+  - The change summary names the first differing field in human words ("CI: running → failing", "Approved", "New comment by @alice", "Merged"). It compares the current facts with the facts stored at the last seen (`seenFacts`). When no coded field differs (for example only the assignees changed), or no seen facts exist, the summary is `updated` ("Updated").
 - **Section placement**: `needs_me` → *Needs me* section (with a changed dot on the row if changed); otherwise changed → *Changed* section; otherwise → *Waiting on others*.
 - **Closed or merged lifecycle**: when a tracked item leaves every search result, the backend fetches it by node id. The lookup also returns `author`, `reviewRequests` and `assignees`, so relations are decided from the item itself, never from its absence in search. Absence is ignored for relations reported as `truncated`.
-  - If it is `CLOSED` or `MERGED`, it stays visible in *Changed* ("Merged", "Closed") until the user sees it, then it is dropped.
+  - If the lookup finds nothing (deleted, or no longer accessible), the entry is dropped silently.
+  - If it is `CLOSED` or `MERGED`, it stays visible in *Changed* ("Merged", "Closed") until the user sees it, then it is dropped. It keeps the relations it had, and it shows once even when snooze is active. If it reappears in search, it returns with the change `reopened`.
   - If it is still open and the lookup shows a relation still applies, the item is kept as it is (search flapping).
   - If it is still open but no relation applies any more (e.g. a review request was withdrawn), it is hidden silently. Its entry stays as a tombstone (`orphanSince`) for 3 days, keeping `seenFingerprint`, `notified`, snooze and mute. If the item returns within that time it continues from the tombstone without a transition. After 3 days the entry is deleted.
 - **Snooze**: hides the item until the chosen instant or, for *until it changes*, until its fingerprint differs from the fingerprint at snooze time. An expired snooze makes the item visible and `changed = true`.
-- **Mute**: hides the item until unmuted from the settings page. A muted item that gets closed or merged is dropped.
+  - A timed snooze returns with the change `snooze_ended`. An *until it changes* snooze stores the facts at snooze time and returns with the summary of what changed.
+  - Only a poll that emits events ends an expired snooze for good and announces the return. `act` and error snapshots show the item, and the next poll announces it.
+  - Marking a returned item seen ends its snooze. A snooze that expires while the item is a tombstone is cleared, and the item returns without a transition.
+- **Mute**: hides the item until unmuted from the settings page. A muted item that gets closed or merged is dropped. Unmuting brings the item back without a popup or sound: its current conditions count as already announced.
 
 ### Notifications and sound
 
@@ -152,9 +156,11 @@ Each poll fetches these open, non-archived sets for the authenticated account on
     - defaults `message-attention` (needs me), `message-new-instant` (changed), `message-sent-instant` (waiting).
 - **Summaries** (coalesced and catch-up) count only the classes whose popups are enabled. When no class in the poll has popups enabled, no summary popup is sent; the sound rule still applies.
 - **Do Not Disturb**: when `org.freedesktop.Notifications` reports `Inhibited = true`, no sound plays. Popups are still sent; Plasma keeps them in history.
-- **Baseline**: the first successful poll for an account (no state file) stores everything as seen and emits no popup and no sound.
-- **Catch-up**: when the previous tick **attempt** is older than `max(3 × effective full interval, 10 min)` (suspend, or the widget not running), or the previous successful poll is older than that because the machine was offline, all transitions of that poll collapse into one summary popup ("While you were away: 2 need you, 3 changed") and one sound.
-- Self-imposed waits (low budget, secondary backoff, exhausted limit) never trigger catch-up: ticks still run during them, they just skip the full query.
+- **Baseline**: the first successful full query for an account and instance stores everything as seen and emits no popup and no sound. "First" means the state has no `full.lastSuccessAt`, which covers a missing state file, a corrupt state file, `act reset` and a newly active account.
+- **Catch-up**: every tick that reaches GitHub, or that waits on purpose, records `expectedTickAt`, the snapshot's `nextPollAt`. Ticks that fail without reaching GitHub (offline, signed out, other errors) do not move it, so an offline stretch is measured from the last good tick.
+  - A tick that starts more than `max(3 × effective full interval, 10 min)` after `expectedTickAt` (suspend, the widget not running, or offline) sets `catchUpPending`. Catch-up never applies before the first successful full query.
+  - While `catchUpPending` is set, a poll's transitions collapse into one summary popup ("While you were away: 2 need you, 3 changed") and one sound. The next successful full query clears the flag.
+- Self-imposed waits (low budget, secondary backoff, exhausted limit) never trigger catch-up: ticks still run during them and record `expectedTickAt`; they just skip the full query.
 - **No duplicates**: a transition is notified at most once. Re-running a poll on the same data emits nothing.
 
 ### Polling and limits
@@ -166,10 +172,12 @@ Each poll fetches these open, non-archived sets for the authenticated account on
 | Minimum gap between full queries | 60 s | fixed                                                            |
 | Low-budget threshold      | GraphQL `remaining < 500` | full interval stretched to ≥ 600 s until `resetAt` |
 
+- Rate modes, in precedence order: `exhausted` > `secondary_backoff` > `low_budget` > `normal`. Outside `normal` there are no notifications checks and no early triggers: the check exists only to feed the early trigger, and a backoff must not call the API. QML ticks keep running, gated by `nextPollAt`.
+- When `/notifications` is unavailable (`notifications_unavailable`), the endpoint is probed again only alongside a full query.
 - Exhausted primary limit: no queries until `resetAt`.
 - Secondary limit (HTTP 403/429 with `Retry-After`): wait `Retry-After`, then double the full interval up to 30 min, and restore it after one success.
 - Manual refresh is always allowed, but no more often than once per 10 s, and never inside an exhausted-limit window. In that window the refresh button is disabled and its tooltip says why.
-- Budget: one full query costs about 14 GraphQL points (measured with `rateLimit(dryRun: true)`; extra pages and node lookups add to it). At the defaults that is about 280 points/h of 5 000 (≈ 6%). Worst case with early triggers capped by the 60 s gap: ≈ 840/h (≈ 17%). A notifications 304 costs nothing. The UI hint uses the snapshot's `rate.lastCost`, falling back to 14.
+- Budget: one full query costs about 21 GraphQL points (measured `rateLimit.cost` of the implemented query; extra pages and node lookups add to it). At the defaults that is about 420 points/h of 5 000 (≈ 8.4%). Worst case with early triggers capped by the 60 s gap: ≈ 1 260/h (≈ 25%). A notifications 304 costs nothing. The settings hint reads `rate.lastCost` of the last full run from the state file (`radar.py state`). Before any full run has reported a cost it falls back to 14 (`DEFAULT_FULL_COST` in `contents/ui/configpages.js`).
 
 ### Account
 
@@ -177,6 +185,8 @@ Each poll fetches these open, non-archived sets for the authenticated account on
 - State is per `host + login + widget instance`. Each widget instance is independent (user decision): it has its own seen, snooze, mute and notification history, and notifies on its own. Marking an item seen in one instance does not affect another.
 - Switching the active `gh` account shows the new account's items, and the first poll for it is a baseline.
 - The scope settings are hashed (`scopeHash`) into the state. When the hash changes, ids that were not in scope before enter as baseline: no popups, no sound, not changed.
+  - Each entry persists `inScope`, so an id newly in scope enters as baseline whichever path evaluates it first (poll, cache tick or `act`).
+  - Only a successful full query commits the new `scopeHash`. Cache ticks, notifications-only ticks, `act` and error ticks keep the stored hash, so the next full query still baselines ids it fetches for the first time after the change (for example after an exclusion is removed).
 
 ## User Experience
 
@@ -311,8 +321,13 @@ External: GitHub REST and GraphQL through `gh`; the freedesktop notifications se
 
 - `contents/ui/*.qml` never parses GitHub data and never decides status. It consumes only the snapshot schema (`_dx.md`).
 - `contents/code/radar.py` is the single backend entry point. Supporting modules live beside it in `contents/code/radar/` as a stdlib package:
-  - `gh.py`, `classify.py`, `diff.py`, `state.py`, `query.graphql`, `dnd.py`.
-- `contents/ui/labels.js` and `contents/ui/filters.js` are pure `.pragma library` files: wording (reason, change, error, summary, popup texts via `i18n`/`i18np`, times via `Qt.locale()`), view filters, search, checkout command and the `shq()` command builder.
+  - `gh.py`, `classify.py`, `diff.py`, `state.py`, `query.graphql`, `dnd.py`;
+  - `poller.py` (two-phase poll, `act`, snapshot), `schedule.py` (tick plan, rate modes, catch-up), `settings.py` (clamping, `scopeHash`), `sound.py` (`check-sound`), `clock.py` (`RADAR_NOW`).
+- The QML helpers are pure `.pragma library` files with no Qt calls, each covered by Qt Quick Test:
+  - `contents/ui/labels.js`: wording (reason, change, error, summary, popup texts via `i18n`/`i18np`, times via `Qt.locale()`);
+  - `contents/ui/filters.js`: view filters and search;
+  - `contents/ui/command.js`: the `shq()` quoting, every backend and sound command line, the `--settings` JSON, `seq` ordering, the tick gate and the checkout command;
+  - `contents/ui/configpages.js`: settings-page helpers (state command, API-usage hint, sound picker model).
 - Only `gh.py` runs `gh`. Only `dnd.py` runs `qdbus6`. `classify.py` and `diff.py` have no I/O.
 - Tests live in `tests/` at the repo root. They are not packaged: `pw package` zips only `metadata.json`, `contents` and `LICENSE`.
 - No QML module imports beyond Plasma/Kirigami/KF6 already present:
@@ -394,24 +409,30 @@ State file `${XDG_STATE_HOME:-~/.local/state}/reviewradar/<host>-<login>-<instan
   "seq": 318,
   "scopeHash": "c1d2…",
   "lastTickAt": "2026-12-23T18:00:00Z",
-  "notifications": { "etag": "W/\"abc\"", "pollInterval": 60, "lastCheckedAt": "2026-12-23T18:00:00Z" },
+  "expectedTickAt": "2026-12-23T18:01:00Z",
+  "catchUpPending": false,
+  "notifications": { "etag": "W/\"abc\"", "pollInterval": 60, "lastCheckedAt": "2026-12-23T18:00:00Z",
+                     "unavailable": false, "activityAt": "2026-12-23T17:57:30Z" },
   "full": { "lastRunAt": "2026-12-23T17:58:00Z", "lastSuccessAt": "2026-12-23T17:58:00Z",
             "intervalOverride": null, "backoffUntil": null, "lastManualAt": null },
-  "rate": { "remaining": 4890, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 12 },
+  "rate": { "remaining": 4890, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 21 },
+  "truncated": [],
   "items": {
     "PR_kwDOAbc123": {
       "fingerprint": "5e1f…", "facts": { "checks": "FAILURE", "reviewDecision": "REVIEW_REQUIRED" },
       "status": "needs_me", "reasons": ["ci_failing"], "relations": ["authored"],
-      "seenFingerprint": "a9c0…", "seenAt": "2026-12-23T17:40:00Z",
+      "seenFingerprint": "a9c0…", "seenFacts": { "checks": "PENDING", "reviewDecision": "REVIEW_REQUIRED" },
+      "seenAt": "2026-12-23T17:40:00Z",
       "notified": ["entered_needs_me:ci_failing"],
       "snooze": null, "muted": false, "terminal": null, "orphanSince": null,
+      "pendingChange": null, "inScope": true, "lastPresentAt": "2026-12-23T17:58:00Z",
       "node": { "kind": "pr", "repo": "acme/api", "number": 41, "title": "…", "url": "…",
                 "author": { "login": "alice", "type": "User" }, "isDraft": false, "state": "OPEN",
                 "updatedAt": "2026-12-23T18:01:12Z", "reviewDecision": "REVIEW_REQUIRED",
                 "checks": "FAILURE", "mergeable": "MERGEABLE",
                 "reviewRequests": [{ "type": "User", "login": "octocat" }], "assignees": [],
                 "latestComment": { "login": "alice", "type": "User", "at": "2026-12-23T17:10:00Z" },
-                "latestReview": null, "relations": ["authored"] }
+                "latestReview": null, "assignedAt": null, "relations": ["authored"] }
     }
   }
 }
@@ -420,13 +441,26 @@ State file `${XDG_STATE_HOME:-~/.local/state}/reviewradar/<host>-<login>-<instan
 - `items.<id>.seenFingerprint STRING` — the fingerprint at the last open, seen or mark-all action. It drives `changed`.
 - `items.<id>.seenAt ISO` — drives the `new_comment` and `assigned` reasons.
 - `items.<id>.notified LIST` — transition keys already announced. Cleared for a key when its condition stops holding, so a later recurrence notifies again.
-- `items.<id>.snooze {until: ISO|null, untilChange: STRING|null}` — `untilChange` holds the fingerprint at snooze time.
+- `items.<id>.seenFacts OBJECT|null` — the facts at the last seen (or baseline). The change summary compares the current facts with it.
+- `items.<id>.snooze {until: ISO|null, untilChange: STRING|null, facts?: OBJECT}` — `untilChange` holds the fingerprint at snooze time, and `facts` (until-change only) the facts behind it, so the return names what changed.
 - `items.<id>.muted BOOL`.
 - `items.<id>.terminal "MERGED"|"CLOSED"|null` — set when the item has left the search results and the node lookup reports it closed. The entry is deleted on seen.
+- `items.<id>.pendingChange {code, …}|null` — a change kept until seen: `reopened` when a terminal item returns to search, or the snooze-end change when a poll settles an expired snooze. Cleared on seen and on baseline.
+- `items.<id>.inScope BOOL|null` — the scope result at the last evaluation. It drives baseline entry on scope widening.
+- `items.<id>.lastPresentAt ISO|null` — the last full query that returned the item. It drives the 30-day retention.
 - `items.<id>.node` — the normalized classifier input: every field `classify` and the snapshot need. Cache ticks, `act` and error snapshots are built from it alone, with the same item shape as a `graphql` snapshot.
+- `items.<id>.node.assignedAt ISO|null` — set when the item enters the `assigned` relation and kept while it stays. The `assigned` reason holds while it is newer than `seenAt`.
 - `items.<id>.orphanSince ISO|null` — tombstone start for items hidden because no relation applies (deleted after 3 days).
-- `seq INT` — monotonic snapshot counter; `scopeHash STRING` — hash of the scope settings; `lastTickAt ISO` — last tick attempt (catch-up rule); `full.lastManualAt ISO` — enforces the 10 s manual-refresh minimum.
-- Retention: entries that have not been open and in scope for 30 days, and are not muted, are pruned.
+- `seq INT` — monotonic snapshot counter; `scopeHash STRING` — hash of the scope settings, committed only by a successful full query; `full.lastManualAt ISO` — enforces the 10 s manual-refresh minimum.
+- `lastTickAt ISO` — last tick attempt. Catch-up falls back to it only for states without `expectedTickAt`.
+- `expectedTickAt ISO|null` — the `nextPollAt` recorded by the last tick that reached GitHub or waited on purpose. Catch-up is measured against it.
+- `catchUpPending BOOL` — a catch-up gap was detected. Transitions collapse into a catch-up summary until the next successful full query clears it.
+- `notifications.unavailable BOOL` — `/notifications` answered 403/404. It drives the degraded mode (probe only with a full query), the `notifications_unavailable` warning and `"notifications": "unavailable"` in the snapshot.
+- `notifications.activityAt ISO|null` — the newest thread `updated_at` seen by a notifications check. Activity newer than `full.lastRunAt` drives the early trigger.
+- `truncated LIST` — the last full query's `{relation, shown, total}` entries. Every snapshot (cache ticks too) reports it.
+- Per-instance pointer file `<host>-<instance>.instance.json` beside the state files: `{login, seq}`. `act` finds the account without calling `gh`, and `seq` stays monotonic across account switches.
+- Retention: entries that no full query has returned for 30 days (`lastPresentAt`), and are not muted, are pruned.
+- Older files load unchanged: missing fields take their defaults, and `schema` stays 1.
 
 KConfigXT (`contents/config/main.xml`, group `General`): full key list in `_dx.md`. This replaces the template's `interval` and `showText` keys.
 
@@ -489,7 +523,7 @@ Not applicable: a standalone plasmoid with no extension points. Checked: no noti
 ## Testing Approach
 
 - Python `unittest` (stdlib) in `tests/`, run with `python3 -m unittest discover -s tests`.
-- QML JS helpers (`contents/ui/filters.js`: view filters, search, checkout command) are tested with Qt Quick Test, `/usr/lib/qt6/bin/qmltestrunner -input tests/qml`.
+- QML JS helpers (`filters.js`: view filters and search; `command.js`: quoting, command lines, checkout command; `labels.js`; `configpages.js`) are tested with Qt Quick Test, `/usr/lib/qt6/bin/qmltestrunner -input tests/qml`.
 - Fakes only at I/O boundaries:
   - a fake `gh` executable selected by `RADAR_GH` that serves recorded fixtures (`tests/fixtures/*.json`, including a 304 and the error stderr variants);
   - `RADAR_NOW` freezes time;
@@ -538,6 +572,7 @@ See the ADRs below. Minor decisions:
 - `statusCheckRollup` is null for repos without CI. It counts as "no checks", which satisfies `ready_to_merge`.
 - Plasma could change the `plasma_workspace/notification` event. Mitigation: the event exists since Plasma 5; on failure the `Notification` falls back to the default event.
 - Each GraphQL `search` adds secondary-limit pressure. Mitigation: 6 searches per full poll, at most once per 60 s, plus the backoff rules.
+- The full query costs about 21 points, 50% more than the first estimate of 14. Defaults use ≈ 8.4% of the hourly budget; sustained early triggers can reach ≈ 25%. Mitigation: early triggers need notifications activity newer than the last full run, the 60 s gap caps them, and the low-budget mode stretches the interval to ≥ 600 s below 500 remaining points. E2E-013 measures the real cost.
 - Two instances on the same account double the API cost and may both notify. Accepted: independence was the user's choice; the README says one instance per account is the normal setup.
 - QML `Notification` objects must stay referenced until closed, or their actions cannot fire. Implementation note for S4.
 

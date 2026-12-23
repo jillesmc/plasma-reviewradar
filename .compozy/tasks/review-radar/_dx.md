@@ -63,7 +63,7 @@ Success, with a full query run (exit 0):
   "source": "graphql",
   "notifications": "200",
   "nextPollAt": "2026-12-23T18:04:00Z",
-  "rate": { "remaining": 4876, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 14, "mode": "normal" },
+  "rate": { "remaining": 4876, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 21, "mode": "normal" },
   "dnd": false,
   "counts": { "needs_me": 2, "changed": 1, "anyChanged": 2, "waiting": 6, "snoozed": 1, "muted": 0, "out_of_scope": 3 },
   "truncated": [],
@@ -153,7 +153,7 @@ Error snapshot (exit 0; the cached items are preserved):
   "schema": 1, "seq": 319, "ok": false, "host": "github.com", "account": "octocat", "instance": "42",
   "fetchedAt": "2026-12-23T14:02:00Z", "source": "cache", "notifications": "skip",
   "nextPollAt": "2026-12-23T18:05:00Z",
-  "rate": { "remaining": 4876, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 14, "mode": "normal" },
+  "rate": { "remaining": 4876, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 21, "mode": "normal" },
   "dnd": false, "counts": { "needs_me": 2, "changed": 1, "anyChanged": 2, "waiting": 6, "snoozed": 1, "muted": 0, "out_of_scope": 3 },
   "truncated": [], "items": [ "…cached items…" ], "silenced": { "muted": [], "snoozed": [] },
   "events": { "baseline": false, "summary": null, "sound": null, "popups": [] },
@@ -256,6 +256,7 @@ The `change` object's `code`, with its parameters and the QML label:
 | `comment` / `review` | `login` | New comment by @x / New review by @x |
 | `rerequested` | — | Review re-requested |
 | `snooze_ended` | — | Snooze ended |
+| `updated` | — | Updated (fallback: a fact changed with no specific code, e.g. assignees, or no seen facts exist) |
 
 ## KConfig
 
@@ -265,7 +266,7 @@ The `change` object's `code`, with its parameters and the QML label:
 [General]
 ghHost=github.com                 # host passed to gh --hostname; one per instance
 notificationsInterval=60          # s, 60–600; fast change check (ETag, free when unchanged)
-fullInterval=180                  # s, 120–3600; full GraphQL refresh (~14 points each)
+fullInterval=180                  # s, 120–3600; full GraphQL refresh (~21 points each)
 includeTeamRequests=false         # track PRs requesting a team I belong to
 includeDrafts=false               # track draft PRs
 includeAssigned=true              # track issues/PRs assigned to me

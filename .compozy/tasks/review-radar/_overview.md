@@ -6,7 +6,7 @@ lang: pt-BR
 
 ```spec:facts
 - { icon: bell, tone: good, title: Avisa na hora certa, text: "Notificação e som quando um item **passa** a precisar de você, não a cada consulta." }
-- { icon: gauge, tone: good, title: Barato no rate limit, text: "Cerca de 6% da cota GraphQL por hora no padrão; checagens sem novidade não custam nada." }
+- { icon: gauge, tone: good, title: Barato no rate limit, text: "Cerca de 8% da cota GraphQL por hora no padrão; checagens sem novidade não custam nada." }
 - { icon: key-round, title: Sem token, text: Usa o login que o gh CLI já tem. }
 - { icon: eye-off, title: Somente leitura, text: "Não aprova, não comenta, não faz merge: abre o navegador ou copia comandos." }
 ```
@@ -138,7 +138,7 @@ A cada 60 s, o widget faz uma checagem barata de novidades no GitHub. Quando nã
 
 ```spec:limits
 - { label: Checagem rápida de novidades, value: 60, unit: s, min: 60, max: 600, text: "Nunca abaixo do intervalo que o GitHub pede." }
-- { label: Consulta completa, value: 180, unit: s, min: 120, max: 3600, text: "Cerca de 14 pontos de cota cada; ≈ 280 por hora no padrão." }
+- { label: Consulta completa, value: 180, unit: s, min: 120, max: 3600, text: "Cerca de 21 pontos de cota cada; ≈ 420 por hora no padrão." }
 - { label: Cota GraphQL baixa, value: 500, unit: pontos, text: "Abaixo disso, a consulta completa espera pelo menos 10 min até o reset." }
 ```
 
@@ -150,7 +150,7 @@ Quando a cota acaba, nada é consultado até o reset, nem o refresh manual. A fa
 - adr: ADR-001
   title: Polling híbrido
   chosen: "Checagem de `/notifications` com ETag a cada 60 s, mais a consulta GraphQL completa a cada 3 min ou quando há atividade."
-  why: "A resposta 304 com ETag não consome cota; a consulta completa a cada minuto custaria ≈ 17% da cota por hora."
+  why: "A resposta 304 com ETag não consome cota; a consulta completa a cada minuto custaria ≈ 25% da cota por hora."
   dropped:
     - { text: GraphQL a cada 60 s, why: Caro demais para um widget sempre ligado. }
     - { text: Só notificações, why: "Elas não trazem CI, conflito nem decisão de review." }
