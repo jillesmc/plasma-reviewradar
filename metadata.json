@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "KPlugin": {
+        "Id": "com.jilles.reviewradar",
+        "Name": "Review Radar",
+        "Description": "Tracks your GitHub pull requests, review requests and issues, and tells you what needs you",
+        "Icon": "vcs-merge",
+        "Category": "Online Services",
+        "Version": "0.1.0",
+        "License": "GPL-2.0-or-later",
+        "Authors": [
+            {
+                "Name": "Jilles Moraes Cardoso"
+            }
+        ]
+    }
+}

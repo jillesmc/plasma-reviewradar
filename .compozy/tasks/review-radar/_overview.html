@@ -1,0 +1,2256 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="spec-cycle-stamp" content="eyJzdW1tYXJ5IjoiODk0ODRiYzRjZmYwMjQ1YmU1YzM3ZWMwZDkzMDM2YmNjMzc2NmY0ZTI1MjE2NDAyMjIxNGViYzg3ZDFhZTE5ZCIsInNvdXJjZXMiOnsiX2R4Lm1kIjoiZDcxNWRhMjRiYzNlMjQzMzZjNmQzZTg2MDAwMWFkNDcyYTkwMWRhMjM2ZThmODZiYTZkODU4ZDFmNzkxNWYyNyIsIl9zbGljZXMubWQiOiJjNjM3MThmMTExZGIwOGFmZDNhYzllYmE4YWQ2ZTFlMTg2MWQxZDk2ZGQ3NmVlZjM4ODQ4YzlmODg0MGE4N2Q5IiwiX3NwZWMubWQiOiJjOWM1NjBkMWIzMzEzOGE1NTczNmEzM2I1ZTQ5OGY5YzU4NGY1MzAxZmUwNTdhMTk4MjU4NjY5NjFmZGRhMDRmIiwiX3Rlc3RzLm1kIjoiODRiZDY1NTNkYmY3ZWViOTYwMzFkMTg1ZTZkZmI2YmIzM2RiN2E2M2E1OWM3ODU2ZDVlNGYzZTFjYjAyNTc2MiIsIl91aXV4Lm1kIjoiODNlZjQ5MGVhZDcyZTFhODBjNTUyMzkwMjVjN2Q3ODZjNGZjZmY5NmMxY2RhNzhlZTdlZmVkMDNlOGU5YmIxYSIsIl91c2VyX3N0b3JpZXMubWQiOiJlYmM0YWM1NDczOTI2MDY2ZWI0OTM4NjEzNDIxNDBlMGNlZjI1MjhlN2QwNmM4YmYyZjE2ZTE1NjUzZDEzOGRiIiwiYWRycy9hZHItMDAxLm1kIjoiMjg2ZWZjOGQxODgxNzJkZWNlYWY0YWQwNTZiMjBiNzQ3ZjM2ZDY4N2YyYzNlOTIyNWZkNjNjMjYyOGRhMjM5MyIsImFkcnMvYWRyLTAwMi5tZCI6ImJlNzUyZjNkODNhNzRiN2Y1NWY3YzdmZmMzYzhkMjhlOTcxNjcwMjQ3ZDZiNmQwM2VkYTlkYWQzYzY3ZjYzMTciLCJhZHJzL2Fkci0wMDMubWQiOiIzOTVlZDNiYzE4MDE0YmJjOTBiOTQ1MThlMTg5ZTU2MDY0MjVjYTkyODY1OWM4YjkxMWRiMDAyN2Q4ODBkZTQxIiwiYWRycy9hZHItMDA0Lm1kIjoiMjExYmU2Y2I1YjhjMTBkNmQwMmZmMGQ3YzRkYmJiYzRiNGE2MDRmYjNlYzI3ZDdmNDZlNDNhOWRlNzk0Njk1ZSJ9fQ">
+<title>Review Radar — o que precisa de você no GitHub, direto no painel · Spec</title>
+<style>/* Figtree: Copyright 2022 The Figtree Project Authors. SIL Open Font License 1.1. */
+@font-face{font-family:Figtree;src:url(data:font/woff2;base64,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) format("woff2");font-weight:300 900;font-display:swap}
+/* Color has one meaning: green stays or returns, red leaves or is blocked, amber needs attention, blue is structure. */
+:root {
+  --ink: #17191c;
+  --ink2: #545a62;
+  --ink3: #6d747d;
+  --line: #e0e4e9;
+  --soft: #f4f6f8;
+  --keep: #0b7350;
+  --keep-bg: #e7f5ef;
+  --keep-line: #b5dccb;
+  --drop: #b93a22;
+  --drop-bg: #fdf0ec;
+  --drop-line: #efc6bb;
+  --warn: #8a5a00;
+  --warn-bg: #fff6dc;
+  --warn-line: #f0dba0;
+  --blue: #2350d0;
+  --blue-bg: #edf2fe;
+  --blue-line: #c6d4fa;
+  --sans: Figtree, system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 32px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--ink);
+  font: 400 18px/1.65 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+a {
+  color: var(--blue);
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.page {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 860px);
+  gap: 72px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+main {
+  padding: 72px 0 140px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+/* A long token, such as a path or an ID, breaks before it overflows a narrow card. */
+.facts,
+.call,
+.not,
+.rows,
+.box {
+  overflow-wrap: anywhere;
+}
+/* contents */
+.toc {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100vh;
+  overflow: auto;
+  padding: 76px 0 40px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.toc > b {
+  display: block;
+  font-weight: 660;
+  margin-bottom: 18px;
+}
+.toc p,
+.toc-m p {
+  margin: 18px 0 4px;
+  font-size: 14px;
+  color: var(--ink3);
+}
+.toc ol,
+.toc-m ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-inline-start: 2px solid var(--line);
+}
+.toc .toc-end,
+.toc-m .toc-end {
+  margin-top: 18px;
+}
+.toc li,
+.toc-m li {
+  margin: 0;
+  padding: 0;
+}
+.toc a,
+.toc-m a {
+  display: block;
+  padding: 6px 0 6px 14px;
+  margin-inline-start: -2px;
+  border-inline-start: 2px solid transparent;
+  color: var(--ink2);
+  text-decoration: none;
+}
+.toc a:hover,
+.toc-m a:hover {
+  color: var(--ink);
+  border-color: var(--line);
+}
+.toc-m {
+  display: none;
+}
+.toc-m summary {
+  cursor: pointer;
+  font-weight: 660;
+  font-size: 16px;
+  padding: 4px 0;
+}
+.toc-m nav {
+  padding: 4px 0 8px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+/* text */
+header > h1,
+header > p,
+section > p,
+.prose > * {
+  max-width: 690px;
+}
+h1 {
+  font-size: clamp(36px, 5vw, 52px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-weight: 680;
+  margin: 0 0 20px;
+  text-wrap: balance;
+}
+.intro {
+  font-size: 21px;
+  line-height: 1.55;
+  margin: 0 0 24px;
+  text-wrap: pretty;
+}
+section {
+  margin-top: 104px;
+}
+h2 {
+  font-size: 32px;
+  line-height: 1.2;
+  letter-spacing: -0.018em;
+  font-weight: 670;
+  margin: 0 0 16px;
+  text-wrap: balance;
+}
+h3,
+.prose h4 {
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 660;
+  margin: 52px 0 10px;
+}
+h4,
+.h4 {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 660;
+  margin: 0;
+  letter-spacing: 0;
+}
+p {
+  margin: 0 0 18px;
+  text-wrap: pretty;
+}
+.prose ul,
+.prose ol {
+  padding-inline-start: 24px;
+  margin: 0 0 18px;
+}
+.prose li {
+  margin: 4px 0;
+}
+.prose blockquote {
+  margin: 0 0 18px;
+  padding-inline-start: 16px;
+  border-inline-start: 3px solid var(--line);
+  color: var(--ink2);
+}
+.prose pre {
+  background: #15191e;
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 0 0 18px;
+}
+strong,
+b {
+  font-weight: 660;
+}
+code {
+  font: 400 0.86em/1.5 var(--mono);
+  background: var(--soft);
+  padding: 2px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+figure {
+  margin: 32px 0 36px;
+}
+figcaption {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink2);
+  margin-top: 14px;
+  max-width: 690px;
+}
+.mute {
+  color: var(--ink2);
+}
+.src {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 14.5px;
+  line-height: 1.4;
+  color: var(--ink3);
+  margin: -4px 0 22px;
+}
+.src .i {
+  width: 15px;
+  height: 15px;
+}
+.src a {
+  overflow-wrap: anywhere;
+}
+/* tags */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: var(--soft);
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.4;
+  font-weight: 520;
+  margin: 0;
+}
+.tag .i {
+  width: 15px;
+  height: 15px;
+}
+.tag.ok {
+  background: var(--keep-bg);
+  color: var(--keep);
+}
+.tag.no {
+  background: var(--drop-bg);
+  color: var(--drop);
+}
+/* round icon */
+.ic {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--blue-bg);
+  color: var(--blue);
+  flex: none;
+}
+.ic.ok {
+  background: var(--keep-bg);
+  color: var(--keep);
+}
+.ic.no {
+  background: var(--drop-bg);
+  color: var(--drop);
+}
+.ic.at {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.ic.nt {
+  background: var(--soft);
+  color: var(--ink2);
+}
+/* facts */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 28px;
+  margin: 32px 0 0;
+}
+.facts .ic {
+  margin-bottom: 12px;
+}
+.facts p {
+  margin: 3px 0 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+/* strip */
+.strip {
+  background: var(--soft);
+  border-radius: 16px;
+  padding: 28px 32px 24px;
+  /* --fit is the narrowest strip without a broken word. The em unit of the container query
+     below is this font size, so the cards stack when the strip is narrower than --fit. Every
+     child of the strip sets its own font size. */
+  container: strip / inline-size;
+  font-size: calc(var(--fit, 0px) / 50);
+}
+.strip .sw {
+  position: relative;
+}
+.strip .sw.arrowed {
+  margin-top: 84px;
+}
+.strip ol {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 24px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.strip li {
+  container-type: inline-size;
+  position: relative;
+  margin: 0;
+  background: #fff;
+  border: 1.5px solid #d5dae0;
+  border-radius: 14px;
+  padding: 16px 18px;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.strip li > b {
+  display: block;
+  /* The longest word of the label, --tw em wide, fits the card. */
+  font-size: min(24px, calc(100cqi / var(--tw, 1)));
+  line-height: 1.15;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  margin-bottom: 6px;
+}
+.strip li > p {
+  margin: 0;
+  color: var(--ink2);
+}
+.strip li > small {
+  display: block;
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--ink2);
+}
+/* The tone icon sits beside the caption, or beside the first line of the text. */
+.strip li .i {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 6px;
+  vertical-align: -0.14em;
+}
+.strip li.no > p .i {
+  color: var(--drop);
+}
+.strip li.ok > p .i {
+  color: var(--keep);
+}
+.strip li.at > p .i {
+  color: var(--warn);
+}
+.strip li.no {
+  background: var(--drop-bg);
+  border: 2px dashed #d9a196;
+}
+.strip li.no > b,
+.strip li.no > small {
+  color: var(--drop);
+}
+.strip li.ok {
+  background: var(--keep-bg);
+  border-color: var(--keep-line);
+}
+.strip li.ok > b,
+.strip li.ok > small {
+  color: var(--keep);
+}
+.strip li.at {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+.strip li.at > b,
+.strip li.at > small {
+  color: var(--warn);
+}
+.strip li.mark::after {
+  content: "";
+  position: absolute;
+  top: -22px;
+  bottom: -12px;
+  right: -15px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--keep);
+}
+.arc {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  height: 38px;
+  border: 4px solid var(--keep);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  color: var(--keep);
+}
+.arc::after {
+  content: "";
+  position: absolute;
+  right: -10px;
+  bottom: -12px;
+  border: 8px solid transparent;
+  border-top: 10px solid var(--keep);
+  border-bottom: 0;
+}
+.arc.left::after {
+  right: auto;
+  left: -10px;
+}
+.arc > span {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(320px, 90vw);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 620;
+  text-align: center;
+}
+.arc > span > .i {
+  display: none;
+}
+.strip ol.seq > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -17px;
+  width: 10px;
+  height: 10px;
+  border: solid var(--ink3);
+  border-width: 2px 2px 0 0;
+  transform: translateY(-50%) rotate(45deg);
+}
+.mk {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--keep);
+  font-weight: 620;
+  font-size: 15px;
+}
+.mk > i {
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--keep);
+  flex: none;
+}
+/* today and after */
+.shift {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  table-layout: fixed;
+}
+.shift th {
+  text-align: start;
+  font-weight: 660;
+  font-size: 16px;
+  padding: 12px 20px;
+}
+.shift td {
+  padding: 16px 20px;
+  font-size: 16.5px;
+  line-height: 1.45;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
+}
+.shift td > span {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.shift .i {
+  margin-top: 3px;
+}
+.shift td:first-child .i {
+  color: var(--drop);
+}
+.shift td:last-child .i {
+  color: var(--keep);
+}
+.shift td:last-child {
+  background: var(--keep-bg);
+}
+/* change windows */
+.ba {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+}
+.ba > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ba .h4 {
+  margin-bottom: 12px;
+}
+.win {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow:
+    0 1px 2px #17191c0f,
+    0 10px 28px #17191c0f;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.win > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  color: var(--ink2);
+}
+.win > header .i {
+  width: 16px;
+  height: 16px;
+}
+.turns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.turn {
+  padding: 14px;
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+.turn .me {
+  justify-self: end;
+  background: var(--soft);
+  border-radius: 12px 12px 4px 12px;
+  padding: 8px 12px;
+  max-width: 100%;
+}
+.turn .ag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink2);
+  font-size: 14px;
+}
+.turn .ag .i {
+  width: 16px;
+  height: 16px;
+}
+.turn.no {
+  background: var(--drop-bg);
+}
+.turn.no .me {
+  background: #fff;
+}
+.turn.no .ag {
+  color: var(--drop);
+}
+.turn.at {
+  background: var(--warn-bg);
+}
+.turn.at .me {
+  background: #fff;
+}
+.turn.at .ag {
+  color: var(--warn);
+}
+.turn.ok .ag {
+  color: var(--keep);
+}
+.turns > .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.turns > .row:first-child {
+  border-top: 0;
+}
+.row > span {
+  display: flex;
+  flex: 1 1 0;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  /* The text takes the space that the detail leaves. Only a token wider than that space breaks. */
+  overflow-wrap: anywhere;
+}
+.row .i {
+  width: 15px;
+  height: 15px;
+  color: var(--ink3);
+}
+.row em {
+  max-width: 50%;
+  font-style: normal;
+  font-weight: 560;
+  text-align: end;
+  text-wrap: balance;
+  color: var(--ink2);
+}
+.row code {
+  background: none;
+  padding: 0;
+}
+.row.ok em,
+.row.ok .i {
+  color: var(--keep);
+}
+.row.no em,
+.row.no .i {
+  color: var(--drop);
+}
+.row.at em,
+.row.at .i {
+  color: var(--warn);
+}
+/* A bar marks a toned item, so the tone still shows in a black and white print. */
+.turn.ok,
+.row.ok {
+  --tone: var(--keep);
+}
+.turn.no,
+.row.no {
+  --tone: var(--drop);
+}
+.turn.at,
+.row.at {
+  --tone: var(--warn);
+}
+.turn:is(.ok, .no, .at),
+.row:is(.ok, .no, .at) {
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+.cut {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  margin: 0;
+  color: var(--keep);
+  font-weight: 620;
+  font-size: 14px;
+}
+.cut::before,
+.cut::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dashed var(--keep-line);
+}
+.files {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.files > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.files > div:first-child {
+  border: 0;
+}
+.files .ln {
+  display: flex;
+  flex: 1 1 0;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A short status stays on one line. A long detail wraps inside the card. */
+.files > div > span:last-child:not(.ln) {
+  flex: 0 1 auto;
+  max-width: 60%;
+  font-weight: 560;
+  text-align: end;
+  text-wrap: balance;
+}
+.files .i {
+  width: 15px;
+  height: 15px;
+}
+.files .ok {
+  color: var(--keep);
+}
+.files .no {
+  color: var(--drop);
+}
+.files .at {
+  color: var(--warn);
+}
+/* callout */
+.call {
+  display: flex;
+  gap: 14px;
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: var(--blue-bg);
+  margin: 28px 0;
+  font-size: 17px;
+  line-height: 1.55;
+}
+.call .i {
+  width: 21px;
+  height: 21px;
+  margin-top: 3px;
+  color: var(--blue);
+}
+.call p {
+  margin: 0;
+}
+.call .ct {
+  font-weight: 660;
+}
+.call.at {
+  background: var(--warn-bg);
+}
+.call.at .i {
+  color: var(--warn);
+}
+.call.no {
+  background: var(--drop-bg);
+}
+.call.no .i {
+  color: var(--drop);
+}
+.call.ok {
+  background: var(--keep-bg);
+}
+.call.ok .i {
+  color: var(--keep);
+}
+.stale {
+  margin: 0 0 40px;
+}
+.stale ul {
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+  font-size: 15.5px;
+}
+/* steps */
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 36px 0 0;
+  counter-reset: s;
+}
+.steps > li {
+  counter-increment: s;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 270px) minmax(0, 1fr);
+  gap: 18px;
+  margin: 0;
+  padding: 0 0 36px;
+  position: relative;
+}
+.steps > li.bare {
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+.steps > li::before {
+  content: counter(s);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 660;
+  font-size: 16px;
+  z-index: 1;
+}
+.steps > li::after {
+  content: "";
+  position: absolute;
+  left: 17px;
+  top: 36px;
+  bottom: 0;
+  width: 2px;
+  background: var(--blue-line);
+}
+.steps > li:last-child::after {
+  display: none;
+}
+.steps > li > div:first-child > :first-child {
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 660;
+  margin: 4px 0 8px;
+}
+.steps p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.6;
+}
+.mock {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 26px;
+  font-size: 15px;
+  line-height: 1.45;
+  margin-inline-start: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+}
+.card {
+  background: #fff;
+  border-radius: 10px;
+  box-shadow:
+    0 1px 2px #17191c1f,
+    0 8px 24px #17191c14;
+  padding: 18px;
+}
+.card > .h4 {
+  margin-bottom: 6px;
+}
+.opt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.opt::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid #9aa1aa;
+  flex: none;
+}
+.opt.on {
+  border-color: var(--ink);
+}
+.opt.on::before {
+  border: 4.5px solid var(--ink);
+}
+.opt b {
+  font-weight: 600;
+}
+.opt small {
+  color: var(--ink2);
+  font-size: 14px;
+}
+.card .files {
+  margin-top: 10px;
+}
+.btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.btn {
+  padding: 8px 14px;
+  border-radius: 7px;
+  font-weight: 600;
+  background: var(--soft);
+}
+.btn.main {
+  background: var(--ink);
+  color: #fff;
+}
+.btn.no {
+  background: var(--drop);
+  color: #fff;
+}
+.btn.ok {
+  background: var(--keep);
+  color: #fff;
+}
+.btn.at {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+/* options */
+.two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 20px;
+  margin: 28px 0;
+}
+.box {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px;
+  min-width: 0;
+}
+.box > header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.box .h4 {
+  font-size: 18px;
+}
+.box header .tag {
+  margin-top: 6px;
+  font-size: 13.5px;
+  padding: 2px 9px;
+}
+.box.main {
+  border-color: var(--keep-line);
+  box-shadow: 0 0 0 1px var(--keep-line);
+}
+.box > p {
+  font-size: 16.5px;
+  line-height: 1.55;
+  margin: 0 0 6px;
+}
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.rows li {
+  display: flex;
+  gap: 11px;
+  padding: 10px 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.rows .i {
+  margin-top: 2px;
+}
+.rows > li > span:first-child {
+  color: var(--ink3);
+}
+.rows > li > span.ok {
+  color: var(--keep);
+}
+.rows > li > span.no {
+  color: var(--drop);
+}
+.rows > li > span.at {
+  color: var(--warn);
+}
+.rows small,
+.not small,
+.q small,
+.goal small {
+  display: block;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink2);
+  font-weight: 400;
+}
+/* questions */
+.flow {
+  list-style: none;
+  margin: 0 0 32px;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.q .ot {
+  display: block;
+}
+.q {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px minmax(0, 1fr);
+  align-items: center;
+  position: relative;
+  padding-bottom: 42px;
+  margin: 0;
+  --c: var(--ink2);
+  --l: var(--line);
+}
+.q.no {
+  --c: var(--drop);
+  --l: var(--drop-line);
+}
+.q.at {
+  --c: var(--warn);
+  --l: var(--warn-line);
+}
+.q.ok {
+  --c: var(--keep);
+  --l: var(--keep-line);
+}
+.q > div {
+  border-radius: 12px;
+  padding: 16px 18px;
+  font-size: 16px;
+  line-height: 1.5;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.q > div:first-child {
+  border: 1px solid var(--blue-line);
+  background: var(--blue-bg);
+  font-weight: 640;
+  font-size: 17px;
+  line-height: 1.4;
+}
+.q > div:nth-of-type(2) {
+  color: var(--ink2);
+  padding: 0 0 0 6px;
+}
+.q > div:nth-of-type(2) b {
+  color: var(--c);
+}
+.q > i {
+  font-style: normal;
+  text-align: center;
+  color: var(--c);
+  font-weight: 640;
+  font-size: 15px;
+  position: relative;
+  padding-bottom: 22px;
+  line-height: 1.3;
+}
+.q > i::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 8px;
+  bottom: 11px;
+  border-top: 2px solid var(--l);
+}
+.q > i::before {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--l);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.q > b {
+  position: absolute;
+  left: 28px;
+  bottom: 0;
+  height: 42px;
+  padding: 9px 0 0 14px;
+  border-left: 2px solid var(--keep-line);
+  color: var(--keep);
+  font-weight: 640;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.goal {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  border-radius: 12px;
+  padding: 17px 18px;
+  background: var(--keep);
+  color: #fff;
+  font-weight: 640;
+  font-size: 17px;
+  line-height: 1.4;
+  width: calc(50% - 38px);
+  margin: 0;
+}
+.goal small {
+  color: inherit;
+  opacity: 0.9;
+}
+.goal.no {
+  background: var(--drop);
+}
+.goal.at {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.goal:not(.ok):not(.no):not(.at) {
+  background: var(--soft);
+  color: var(--ink);
+}
+/* timeline */
+.tl {
+  display: grid;
+  gap: 26px;
+  margin: 28px 0;
+}
+.lane {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.lane > .h4 {
+  padding-top: 14px;
+}
+.lane ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 12px;
+  position: relative;
+}
+.lane ol::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 25px;
+  border-top: 2px solid var(--line);
+}
+.snap {
+  grid-column: var(--at);
+  grid-row: 1;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  color: var(--ink2);
+  text-align: center;
+  font-size: 14.5px;
+  line-height: 1.35;
+  margin: 0;
+  position: relative;
+}
+.snap .ic {
+  border-radius: 50%;
+  width: 52px;
+  height: 52px;
+  border: 4px solid #fff;
+}
+.snap.ok {
+  color: var(--keep);
+  font-weight: 620;
+}
+.snap.no {
+  color: var(--drop);
+  font-weight: 620;
+}
+.snap.at {
+  color: var(--warn);
+  font-weight: 620;
+}
+/* limits */
+.lim {
+  display: grid;
+  gap: 0;
+}
+.lim > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 32px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+  align-items: center;
+}
+.lim > div:first-child {
+  border-top: 0;
+}
+.lim .h4 + p {
+  margin: 2px 0 0;
+  font-size: 15.5px;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+.rng {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "val val"
+    "bar bar"
+    "min max";
+  column-gap: 16px;
+  font-size: 14px;
+  line-height: 1.2;
+  color: var(--ink3);
+}
+.rng::before {
+  content: "";
+  grid-area: bar;
+  align-self: center;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--blue) var(--p), var(--line) var(--p));
+}
+.rng::after {
+  content: "";
+  grid-area: bar;
+  align-self: center;
+  justify-self: start;
+  margin-left: var(--p);
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--blue);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px var(--blue-line);
+  transform: translateX(-50%);
+}
+/* The value label follows the point but stays inside the gauge. A long label wraps. */
+.rng b {
+  grid-area: val;
+  justify-self: start;
+  position: relative;
+  left: var(--p);
+  max-width: 100%;
+  margin-bottom: 5px;
+  transform: translateX(calc(var(--p) * -1));
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 660;
+  text-wrap: balance;
+}
+.rng small {
+  grid-area: min;
+  margin-top: 2px;
+  font-size: 14px;
+}
+.rng small:last-child {
+  grid-area: max;
+  justify-self: end;
+  text-align: end;
+}
+.val b {
+  font-size: 20px;
+  font-weight: 660;
+}
+/* phases */
+.phase {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 0 28px;
+  padding-bottom: 26px;
+  --c: #5d6670;
+  --b: var(--soft);
+}
+.phase.at {
+  --c: #8a5a00;
+  --b: var(--warn-bg);
+}
+.phase.ok {
+  --c: #0b7350;
+  --b: var(--keep-bg);
+}
+.phase.no {
+  --c: #b93a22;
+  --b: var(--drop-bg);
+}
+.phase:last-child {
+  padding: 0;
+}
+.phase > .ph {
+  grid-column: 1/-1;
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 660;
+  color: var(--c);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.phase ol {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.phase li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 14px;
+  margin: 0;
+  padding: 0 0 18px;
+  position: relative;
+}
+.phase li > b {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--c);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 660;
+  z-index: 1;
+}
+.phase li::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 32px;
+  bottom: 0;
+  width: 2px;
+  background: var(--c);
+  opacity: 0.35;
+}
+.phase li:last-child {
+  flex: 1;
+}
+.phase li:last-child::after {
+  bottom: -26px;
+}
+.phase:last-child li:last-child::after {
+  display: none;
+}
+.phase li span {
+  padding-top: 4px;
+  font-weight: 600;
+}
+.fate {
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: var(--b);
+  font-size: 16px;
+  line-height: 1.5;
+  align-self: start;
+}
+.fate > .h4 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: var(--c);
+  margin-bottom: 4px;
+}
+.fate.ok > .h4 {
+  color: var(--keep);
+}
+.fate.no > .h4 {
+  color: var(--drop);
+}
+.fate.at > .h4 {
+  color: var(--warn);
+}
+/* decisions */
+.dec {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  overflow: hidden;
+}
+.dec.solo {
+  grid-template-columns: 1fr;
+}
+.dec > div {
+  padding: 24px;
+  min-width: 0;
+}
+.dec > div + div {
+  background: var(--soft);
+}
+.dec > div > :is(h2, h3, h4, h5) {
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 660;
+  margin: 12px 0 6px;
+}
+.dec p {
+  font-size: 16.5px;
+  line-height: 1.55;
+  margin: 0;
+}
+.dec .why {
+  margin-top: 8px;
+  color: var(--ink2);
+}
+.dec .adr {
+  font: 400 13.5px/1.4 var(--mono);
+  color: var(--ink2);
+  margin-inline-start: 6px;
+}
+.dec a.adr {
+  color: var(--blue);
+}
+.dec .alt {
+  margin-top: 14px;
+}
+.dec .alt + .alt {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.dec .alt > :first-child {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 660;
+  margin: 0;
+}
+.dec > div + div code {
+  background: #fff;
+}
+.dec .alt p {
+  font-size: 15.5px;
+  color: var(--ink2);
+  margin-top: 3px;
+}
+.others {
+  margin: 32px 0 10px;
+}
+.adrs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.adrs li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: baseline;
+  padding: 11px 18px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.adrs li:first-child {
+  border: 0;
+}
+.adrs code {
+  background: none;
+  padding: 0;
+  white-space: nowrap;
+}
+.adrs small {
+  max-width: 18em;
+  text-align: end;
+  color: var(--ink3);
+  font-size: 14px;
+}
+/* tabs and code */
+.tabs {
+  border-radius: 14px;
+  overflow: hidden;
+  background: #15191e;
+  color: #e8ebef;
+}
+.tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px 0;
+  border-bottom: 1px solid #2c333b;
+}
+.tablist label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 560 15px/1.4 var(--sans);
+  color: #a5aeb9;
+  border-bottom: 2px solid transparent;
+  padding: 9px 12px 11px;
+  cursor: pointer;
+}
+.tablist label:hover {
+  color: #fff;
+}
+.tablist .i {
+  width: 16px;
+  height: 16px;
+}
+.tp {
+  display: none;
+  padding: 20px;
+}
+.tp > .tpl {
+  display: none;
+}
+.tp > p {
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: #cfd6de;
+  margin: 0 0 12px;
+}
+.tp > p code {
+  background: #2c333b;
+  color: #fff;
+}
+.tabs > input:nth-of-type(1):checked ~ .tablist > label:nth-child(1),
+.tabs > input:nth-of-type(2):checked ~ .tablist > label:nth-child(2),
+.tabs > input:nth-of-type(3):checked ~ .tablist > label:nth-child(3),
+.tabs > input:nth-of-type(4):checked ~ .tablist > label:nth-child(4),
+.tabs > input:nth-of-type(5):checked ~ .tablist > label:nth-child(5),
+.tabs > input:nth-of-type(6):checked ~ .tablist > label:nth-child(6),
+.tabs > input:nth-of-type(7):checked ~ .tablist > label:nth-child(7),
+.tabs > input:nth-of-type(8):checked ~ .tablist > label:nth-child(8) {
+  color: #fff;
+  border-color: #8fb0ff;
+}
+.tabs > input:nth-of-type(1):focus-visible ~ .tablist > label:nth-child(1),
+.tabs > input:nth-of-type(2):focus-visible ~ .tablist > label:nth-child(2),
+.tabs > input:nth-of-type(3):focus-visible ~ .tablist > label:nth-child(3),
+.tabs > input:nth-of-type(4):focus-visible ~ .tablist > label:nth-child(4),
+.tabs > input:nth-of-type(5):focus-visible ~ .tablist > label:nth-child(5),
+.tabs > input:nth-of-type(6):focus-visible ~ .tablist > label:nth-child(6),
+.tabs > input:nth-of-type(7):focus-visible ~ .tablist > label:nth-child(7),
+.tabs > input:nth-of-type(8):focus-visible ~ .tablist > label:nth-child(8) {
+  outline: 3px solid #8fb0ff;
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.tabs > input:nth-of-type(1):checked ~ .tp:nth-of-type(2),
+.tabs > input:nth-of-type(2):checked ~ .tp:nth-of-type(3),
+.tabs > input:nth-of-type(3):checked ~ .tp:nth-of-type(4),
+.tabs > input:nth-of-type(4):checked ~ .tp:nth-of-type(5),
+.tabs > input:nth-of-type(5):checked ~ .tp:nth-of-type(6),
+.tabs > input:nth-of-type(6):checked ~ .tp:nth-of-type(7),
+.tabs > input:nth-of-type(7):checked ~ .tp:nth-of-type(8),
+.tabs > input:nth-of-type(8):checked ~ .tp:nth-of-type(9) {
+  display: block;
+}
+pre {
+  font: 400 14.5px/1.65 var(--mono);
+  margin: 0;
+  overflow-x: auto;
+  tab-size: 4;
+  color: #cfd6de;
+  white-space: pre;
+}
+pre code {
+  all: unset;
+}
+/* not included */
+.not {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 22px 24px;
+  background: var(--soft);
+  border-radius: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 32px;
+  font-size: 16.5px;
+  line-height: 1.5;
+}
+.not li {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.not .i {
+  color: var(--ink3);
+  margin-top: 3px;
+}
+/* delivery */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink2);
+  margin-bottom: 22px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.u {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  display: block;
+  flex: none;
+}
+.ut {
+  background: #8fa8ee;
+}
+.it {
+  background: #3459cf;
+}
+.e2e {
+  background: #e08a2e;
+}
+.road {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.road > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 316px;
+  gap: 18px;
+  margin: 0;
+  padding: 0 0 26px;
+  position: relative;
+}
+.road > li::after {
+  content: "";
+  position: absolute;
+  left: 21px;
+  top: 36px;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+.road > li:last-child::after {
+  display: none;
+}
+.road > li > b {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 5px;
+  border-radius: 18px;
+  border: 2px solid var(--line);
+  background: #fff;
+  font-size: 13.5px;
+  justify-self: start;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+}
+.road .h4 {
+  font-size: 17px;
+  padding-top: 5px;
+}
+.road li > div > p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.road li > div > p code {
+  font-size: 13.5px;
+}
+.road > .wave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  padding: 0 0 18px 62px;
+  font-size: 14px;
+  font-weight: 660;
+  color: var(--blue);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.road > .wave > span {
+  white-space: nowrap;
+}
+.road > .wave small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink3);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.road > .wave::after {
+  top: -4px;
+  bottom: 0;
+}
+.units {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  align-self: start;
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+.units .sq {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.units strong {
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+.road > .stop > b {
+  background: var(--keep);
+  border-color: var(--keep);
+  color: #fff;
+}
+.road > .stop > div {
+  grid-column: 2/-1;
+  background: var(--keep-bg);
+  color: var(--keep);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 620;
+  font-size: 16px;
+  line-height: 1.45;
+  justify-self: start;
+}
+/* last check */
+.last {
+  border-radius: 14px;
+  background: var(--warn-bg);
+  padding: 6px 24px;
+  list-style: none;
+  margin: 24px 0 0;
+  counter-reset: l;
+}
+.last li {
+  counter-increment: l;
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  gap: 16px;
+  align-items: center;
+  padding: 18px 0;
+  margin: 0;
+  border-top: 1px solid var(--warn-line);
+  font-size: 16.5px;
+  line-height: 1.5;
+}
+.last li:first-child {
+  border: 0;
+}
+.last li::before {
+  content: counter(l);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--warn);
+  font-weight: 660;
+  font-size: 16px;
+}
+.last .h4 {
+  font-size: 17px;
+}
+.last a {
+  white-space: nowrap;
+  font-size: 15.5px;
+}
+/* source files */
+.tree {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 22px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.tree > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tree > div .i {
+  color: var(--blue);
+}
+.tree ul {
+  list-style: none;
+  margin: 8px 0 0 8px;
+  padding: 0;
+  border-inline-start: 2px solid var(--line);
+}
+.tree li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 220px) 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0 6px 18px;
+  margin: 0;
+  color: var(--ink2);
+}
+.tree code {
+  background: none;
+  color: var(--ink);
+  padding: 0;
+}
+.tree a code {
+  color: var(--blue);
+}
+.tree .i {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 980px) {
+  .page {
+    display: block;
+    padding: 0 24px;
+  }
+  .toc {
+    display: none;
+  }
+  .toc-m {
+    display: block;
+    margin: 0 0 36px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 18px;
+  }
+  .toc-m nav > div {
+    columns: 2;
+    column-gap: 32px;
+  }
+  .toc-m nav > div > div {
+    break-inside: avoid;
+  }
+  .toc-m nav p {
+    margin-top: 0;
+    padding-top: 12px;
+  }
+  main {
+    padding-top: 40px;
+  }
+  section {
+    margin-top: 80px;
+  }
+  .steps > li {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .steps .mock {
+    grid-column: 2;
+    margin: 0;
+  }
+  .road > li {
+    grid-template-columns: 44px minmax(0, 1fr) 240px;
+  }
+}
+@media (max-width: 700px) {
+  body {
+    font-size: 17px;
+  }
+  h2 {
+    font-size: 28px;
+  }
+  .toc-m nav > div {
+    columns: 1;
+  }
+  .facts {
+    grid-template-columns: 1fr 1fr;
+    gap: 24px 20px;
+  }
+  .ba,
+  .not,
+  .dec,
+  .phase,
+  .lim > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lim > div {
+    gap: 14px;
+  }
+  .shift th,
+  .shift td {
+    padding: 12px;
+  }
+  .shift td {
+    font-size: 15.5px;
+  }
+  .shift td > span {
+    gap: 8px;
+  }
+  .strip {
+    padding: 20px 16px;
+    /* A narrow screen always stacks the cards. */
+    font-size: 200px;
+  }
+  .strip li > b {
+    font-size: 20px;
+  }
+  .lane {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .lane > .h4 {
+    padding: 0;
+  }
+  .lane ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lane ol::before {
+    left: 25px;
+    right: auto;
+    top: 0;
+    bottom: 0;
+    border-top: 0;
+    border-left: 2px solid var(--line);
+  }
+  .snap {
+    grid-column: 1;
+    grid-row: auto;
+    grid-template-columns: 52px 1fr;
+    justify-items: start;
+    align-items: center;
+    text-align: start;
+  }
+  .q {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .q > i {
+    text-align: start;
+    padding: 10px 0 0 18px;
+  }
+  .q > div:nth-of-type(2) {
+    padding: 0 18px;
+  }
+  .q > b {
+    height: 34px;
+    padding-top: 6px;
+  }
+  .q {
+    padding-bottom: 46px;
+  }
+  .q > i::before,
+  .q > i::after {
+    display: none;
+  }
+  .goal {
+    width: auto;
+  }
+  .fate {
+    margin-inline-start: 46px;
+  }
+  .phase {
+    gap: 0;
+    position: relative;
+  }
+  .phase li:last-child::after {
+    display: none;
+  }
+  .road > li {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .road > .wave {
+    padding-left: 62px;
+  }
+  .units {
+    grid-column: 2;
+    padding: 0;
+    max-width: 300px;
+  }
+  .units .u {
+    width: 9px;
+    height: 9px;
+  }
+  .mock {
+    padding: 16px;
+  }
+  .last {
+    padding: 4px 18px;
+  }
+  .last li {
+    grid-template-columns: 34px 1fr;
+  }
+  .last a {
+    grid-column: 2;
+  }
+  /* The ID stays on one line. The title and then the status go below it. */
+  .adrs li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 11px 14px;
+  }
+  .adrs small {
+    max-width: none;
+    text-align: start;
+  }
+  .tree {
+    padding: 16px;
+  }
+  .tree li {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+  .tree li > span {
+    grid-column: 2;
+  }
+  .tp {
+    padding: 16px;
+  }
+}
+/* The cards stack when the strip is narrower than --fit (50em, see .strip). */
+@container strip (max-width: 50em) {
+  .strip ol {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .strip li.mark::after {
+    top: auto;
+    left: -8px;
+    right: -8px;
+    bottom: -14px;
+    width: auto;
+    height: 4px;
+  }
+  .strip .sw.arrowed {
+    margin-top: 0;
+  }
+  .strip ol.seq > li:not(:last-child)::after {
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: -18px;
+    transform: translateX(-50%) rotate(135deg);
+  }
+  .arc {
+    position: static;
+    height: auto;
+    border: 0;
+    margin: 0 0 16px;
+    width: auto !important;
+  }
+  .arc::after {
+    display: none;
+  }
+  .arc > span {
+    position: static;
+    transform: none;
+    width: auto;
+    max-width: none;
+    justify-content: flex-start;
+    background: var(--keep-bg);
+    border-radius: 10px;
+    padding: 8px 12px;
+    text-align: start;
+  }
+  .arc > span > .i {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+@media print {
+  /* Browsers drop backgrounds by default. White text on a dark fill would disappear. */
+  html {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .toc,
+  .toc-m {
+    display: none;
+  }
+  .page {
+    display: block;
+    padding: 0;
+  }
+  main {
+    padding: 0;
+  }
+  .tp {
+    display: block !important;
+  }
+  .tp > .tpl {
+    display: block;
+    font-weight: 660;
+    color: #fff;
+  }
+  .tablist {
+    display: none;
+  }
+  .tp + .tp {
+    border-top: 1px solid #2c333b;
+  }
+  section,
+  figure,
+  .dec,
+  .road > li {
+    break-inside: avoid;
+  }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<nav class="toc" aria-label="Seções"><b>Review Radar — o que precisa de você no GitHub, direto no painel</b><div><div><p>Entender</p><ol><li><a href="#problem">1. O problema</a></li><li><a href="#change">2. O que muda para você</a></li><li><a href="#rules">3. Como um item é classificado</a></li><li><a href="#notify">4. Notificação e som</a></li><li><a href="#filters">5. Filtros em dois níveis</a></li></ol></div><div><p>Decidir</p><ol><li><a href="#polling">6. Atualização sem gastar a cota</a></li><li><a href="#decisions">7. Decisões que mudam o que você aprova</a></li><li><a href="#states">8. Erros e estados</a></li><li><a href="#scope">9. Fora do escopo</a></li></ol></div><div><p>Entregar</p><ol><li><a href="#delivery">10. Ordem de entrega</a></li><li><a href="#confirm">11. Para conferir antes de aprovar</a></li></ol></div><div><ol class="toc-end"><li><a href="#ov-files">Textos originais</a></li></ol></div></div></nav>
+<main>
+<details class="toc-m"><summary>Seções</summary><nav aria-label="Seções"><div><div><p>Entender</p><ol><li><a href="#problem">1. O problema</a></li><li><a href="#change">2. O que muda para você</a></li><li><a href="#rules">3. Como um item é classificado</a></li><li><a href="#notify">4. Notificação e som</a></li><li><a href="#filters">5. Filtros em dois níveis</a></li></ol></div><div><p>Decidir</p><ol><li><a href="#polling">6. Atualização sem gastar a cota</a></li><li><a href="#decisions">7. Decisões que mudam o que você aprova</a></li><li><a href="#states">8. Erros e estados</a></li><li><a href="#scope">9. Fora do escopo</a></li></ol></div><div><p>Entregar</p><ol><li><a href="#delivery">10. Ordem de entrega</a></li><li><a href="#confirm">11. Para conferir antes de aprovar</a></li></ol></div><div><ol class="toc-end"><li><a href="#ov-files">Textos originais</a></li></ol></div></div></nav></details>
+<header><h1>Review Radar — o que precisa de você no GitHub, direto no painel</h1><p class="intro">Um widget do Plasma 6 consulta o GitHub pelo gh CLI e mostra no ícone quantos PRs e issues precisam de você, o que mudou e o que espera outras pessoas. Ele avisa com notificação e som só quando algo passa a precisar de você.</p>
+<ul class="tags"><li class="tag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>35 histórias</li><li class="tag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg>8 entregas</li><li class="tag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg>133 testes</li><li class="tag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>4 decisões</li></ul><div class="facts"><div><span class="ic ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span><h2 class="h4">Avisa na hora certa</h2><p>Notificação e som quando um item <strong>passa</strong> a precisar de você, não a cada consulta.</p></div><div><span class="ic ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span><h2 class="h4">Barato no rate limit</h2><p>Cerca de 6% da cota GraphQL por hora no padrão; checagens sem novidade não custam nada.</p></div><div><span class="ic "><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg></span><h2 class="h4">Sem token</h2><p>Usa o login que o gh CLI já tem.</p></div><div><span class="ic "><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></span><h2 class="h4">Somente leitura</h2><p>Não aprova, não comenta, não faz merge: abre o navegador ou copia comandos.</p></div></div>
+
+</header>
+<section id="problem" aria-labelledby="problem-h"><h2 id="problem-h">1. O problema</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#overview">_spec.md#overview</a> <a href="_spec.md#goals">_spec.md#goals</a></p><div class="prose"><p>Com agentes de código, abrir PR ficou barato e o gargalo virou a espera por review. Pedidos de review chegam sem aviso útil, e os PRs ficam parados. Hoje você precisa entrar no GitHub para saber se algo precisa de você.</p>
+<p>O Review Radar resolve isso com um ícone no painel. Sem abrir nada, ele mostra quantos itens precisam de você agora. Um clique abre a lista agrupada em <em>Needs me</em>, <em>Changed</em> e <em>Waiting on others</em>, e mais um clique abre o item no navegador.</p></div>
+<figure><table class="shift"><thead><tr><th scope="col">Hoje</th><th scope="col">Com esta spec</th></tr></thead><tbody><tr><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span>Você abre o GitHub para descobrir se pediram seu review.</span></span></td><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>O badge do ícone mostra <code>2</code> e toca o som de <em>needs me</em>.</span></span></td></tr><tr><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span>CI quebrado ou conflito no seu PR passa despercebido.</span></span></td><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>O item aparece em <strong>Needs me</strong> com o motivo <code>CI failing</code> ou <code>Conflict</code>.</span></span></td></tr><tr><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span>Comentários de bots (coderabbit, greptile) disputam sua atenção.</span></span></td><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Bots só marcam o item como <em>Changed</em>; nunca como <em>Needs me</em>.</span></span></td></tr><tr><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span>Não fica claro o que está parado esperando outra pessoa.</span></span></td><td><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>A seção <strong>Waiting on others</strong> diz quem você espera: <code>Awaiting review</code>, <code>Awaiting author</code>.</span></span></td></tr></tbody></table></figure>
+
+</section>
+<section id="change" aria-labelledby="change-h"><h2 id="change-h">2. O que muda para você</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#core-features">_spec.md#core-features</a> <a href="_uiux.md#surface-map">_uiux.md#surface-map</a></p><div class="prose"><p>O ícone <code>vcs-merge</code> no painel ganha quatro sinais. Um <strong>badge</strong> com o número de itens que precisam de você vai até <code>99+</code>. Um <strong>ponto</strong> indica mudanças que você ainda não viu. Um <strong>anel</strong> indica itens esperando outras pessoas. Um <strong>pulso</strong> curto toca quando o número do badge sobe. O tooltip resume: &quot;3 need you · 2 changed · 5 waiting · Updated 1 minute ago&quot;.</p>
+<p>O popup tem 30 grid units de largura. Ele cresce com o conteúdo até 75% da altura da tela e depois rola só na vertical. Cada linha mostra o tipo, <code>owner/repo#número</code>, o título em até duas linhas, os motivos em chips e, se mudou, um resumo como &quot;CI: running → failing&quot;.</p></div>
+<ol class="steps"><li><div><h3>Algo passa a precisar de você</h3><p>O autor pede seu review. Em até 60 s chega a notificação <strong>Review requested</strong> com o som <code>message-attention</code>.</p></div><div class="mock"><div class="card"><p class="h4">Review requested</p><div class="files"><div><span class="ln">acme/api#41 · Add retry to uploader</span></div></div><div class="btns"><span class="btn  main">Open</span></div></div></div></li><li><div><h3>Você abre o popup</h3><p><em>Needs me</em> vem primeiro. Cada linha diz o porquê.</p></div><div class="mock"><div class="card"><p class="h4">Review Radar — @octocat · github.com</p><div class="files"><div><span class="ln">Needs me (2)</span></div><div><span class="ln">acme/api#41 Add retry to uploader</span><span class="">Review requested</span></div><div><span class="ln">octocat/dotfiles#9 Bump nvim config</span><span class="">CI failing</span></div><div><span class="ln">Changed (1)</span></div><div><span class="ln">Waiting on others (6)</span></div></div></div></div></li><li class="bare"><div><h3>Um clique resolve</h3><p>Clicar na linha abre o PR no navegador e marca o item como visto. <strong>Mark all as seen</strong> limpa todos os pontos de uma vez.</p></div></li></ol>
+<div class="prose"><p>Cada linha tem um menu com <strong>Snooze</strong> (1 hora, 4 horas, amanhã às 09:00, ou até mudar), <strong>Copy link</strong>, <strong>Copy checkout command</strong> (só em PRs, por exemplo <code>gh pr checkout 41 -R acme/api</code>) e <strong>Mute</strong>.</p></div>
+
+</section>
+<section id="rules" aria-labelledby="rules-h"><h2 id="rules-h">3. Como um item é classificado</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#tracked-sets-scope">_spec.md#tracked-sets-scope</a> <a href="_spec.md#status-and-reasons-evaluated-in-this-order-first-match-decides-status">_spec.md#status-and-reasons-evaluated-in-this-order-first-match-decides-status</a></p><div class="prose"><p>O widget acompanha seus PRs abertos, os PRs que pedem seu review direto, os PRs que você já revisou, suas issues e os itens atribuídos a você. Pedidos de review para um <strong>time</strong> são buscados, mas ficam silenciados por padrão. Drafts também.</p>
+<p>Um item <strong>precisa de você</strong> quando pelo menos uma destas condições vale:</p>
+<ul>
+<li>pediram seu review direto (também quando pedem de novo depois que você revisou);</li>
+<li>seu PR recebeu <code>Changes requested</code>, tem CI falhando, tem conflito ou está pronto para merge;</li>
+<li>outra <strong>pessoa</strong> comentou depois da última vez que você viu o item;</li>
+<li>o item acabou de ser atribuído a você.</li>
+</ul>
+<p>Quando nenhuma vale, o item está <strong>esperando outras pessoas</strong>: review pendente, checks rodando, mergeability ainda em cálculo, autor respondendo a seu review, ou issue aberta sem novidade.</p>
+<p><strong>Changed</strong> não é um status à parte. É uma marca: algo no item mudou desde a última vez que você o viu. Valem CI, decisão de review, conflito, draft, reviewers pedidos, último comentário e estado. Uma edição só de título não conta. Se a mudança volta atrás antes de você ver, a marca some. PRs mergeados e fechados aparecem uma vez em <em>Changed</em> e saem quando você os vê.</p></div>
+<div class="call at" role="note"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><div><p class="ct">Bots nunca colocam um item em Needs me</p><p>Um comentário de conta <code>Bot</code> só marca o item como <em>Changed</em>. Para tratar um bot como pessoa, adicione o login em <strong>Bots treated as humans</strong>.</p></div></div>
+
+</section>
+<section id="notify" aria-labelledby="notify-h"><h2 id="notify-h">4. Notificação e som</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#notifications-and-sound">_spec.md#notifications-and-sound</a> <a href="adrs/adr-004.md">adrs/adr-004.md</a></p><div class="prose"><p>Notificações vêm de <strong>transições</strong>, não do estado. Um item que continua falhando no CI não gera aviso a cada consulta. Ele só avisa de novo se o CI passar e voltar a falhar.</p></div>
+<div class="two"><div class="box main"><header><span class="ic ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span><div><h3 class="h4">Needs me</h3><span class="tag ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>Opção principal</span></div></header><p>Notificação do KDE ligada por padrão. Som <code>message-attention</code>.</p><ul class="rows"><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Uma notificação por item; mais de 3 numa consulta viram um resumo &quot;5 items need you&quot;</span></li></ul></div><div class="box"><header><span class="ic nt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span><div><h3 class="h4">Changed</h3></div></header><p>Sem notificação por padrão. Som <code>message-new-instant</code>.</p><ul class="rows"><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Notificação opcional nas configurações</span></li></ul></div><div class="box"><header><span class="ic nt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span><div><h3 class="h4">Waiting on others</h3></div></header><p>Sem notificação e <strong>sem som</strong> por padrão: cada PR novo que um agente abre entra aqui.</p><ul class="rows"><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Notificação e som (<code>message-sent-instant</code>) opcionais nas configurações</span></li></ul></div></div>
+<div class="prose"><p>Cada consulta toca <strong>no máximo um som</strong>, o da classe mais importante presente: needs me, depois changed, depois waiting (se você ligar o som de waiting). Cada classe pode ficar sem som, usar outro som do tema ou um arquivo seu.</p>
+<p>O widget respeita o <strong>Não perturbe</strong>: nenhum som toca, e as notificações vão para o histórico do Plasma. A primeira consulta depois de instalar é <strong>silenciosa</strong>: tudo entra como visto. Depois de suspender ou ficar offline por mais de <code>max(3 × intervalo completo, 10 min)</code>, tudo vira <strong>uma</strong> notificação: &quot;While you were away: 2 need you, 3 changed&quot;. As esperas que o próprio widget impõe para poupar cota não contam como &quot;away&quot;.</p>
+<p>Cada instância do widget é independente: tem seu próprio &quot;visto&quot;, snooze, mute e histórico de avisos. O normal é usar uma instância por conta.</p></div>
+
+</section>
+<section id="filters" aria-labelledby="filters-h"><h2 id="filters-h">5. Filtros em dois níveis</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#core-features">_spec.md#core-features</a> <a href="adrs/adr-003.md">adrs/adr-003.md</a></p><div class="two"><div class="box"><header><span class="ic nt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span><div><h3 class="h4">Escopo (configurações)</h3></div></header><p>Decide o que o widget acompanha.</p><ul class="rows"><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Times, drafts, itens atribuídos, repos e orgs excluídos, bots tratados como pessoas</span></li><li><span class="no"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span><span>Item fora do escopo não aparece, não conta e não avisa</span></li><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>O rodapé mostra quantos estão silenciados: &quot;4 out of scope · 2 snoozed · 1 muted&quot;</span></li></ul></div><div class="box main"><header><span class="ic ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></span><div><h3 class="h4">Filtros de visão (popup)</h3><span class="tag ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>Opção principal</span></div></header><p>Só estreitam a lista.</p><ul class="rows"><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Tipo, relação, status, motivo, repo ou org, e busca por texto</span></li><li><span class="ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></span><span>O badge, as notificações e os sons continuam iguais</span></li><li><span class=""><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Os filtros ficam salvos; a faixa &quot;7 hidden by filters · Clear&quot; sempre mostra que há itens ocultos</span></li></ul></div></div>
+<div class="prose"><p>A separação existe para que um filtro rápido de triagem nunca cale pedidos de review por dias.</p></div>
+
+</section>
+<section id="polling" aria-labelledby="polling-h"><h2 id="polling-h">6. Atualização sem gastar a cota</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#polling-and-limits">_spec.md#polling-and-limits</a> <a href="adrs/adr-001.md">adrs/adr-001.md</a></p><div class="prose"><p>A cada 60 s, o widget faz uma checagem barata de novidades no GitHub. Quando não há nada novo, essa checagem não gasta cota. A consulta completa, que classifica tudo, roda a cada 3 min. Ela roda antes disso quando a checagem barata vê atividade, mas nunca com menos de 60 s entre duas consultas completas.</p></div>
+<figure><div class="lim"><div><div><h3 class="h4">Checagem rápida de novidades</h3><p>Nunca abaixo do intervalo que o GitHub pede.</p></div><div class="rng" style="--p:0%"><b>60 s</b><small><span class="sr">Mínimo </span>60 s</small><small><span class="sr">Máximo </span>600 s</small></div></div><div><div><h3 class="h4">Consulta completa</h3><p>Cerca de 14 pontos de cota cada; ≈ 280 por hora no padrão.</p></div><div class="rng" style="--p:1.724%"><b>180 s</b><small><span class="sr">Mínimo </span>120 s</small><small><span class="sr">Máximo </span>3.600 s</small></div></div><div><div><h3 class="h4">Cota GraphQL baixa</h3><p>Abaixo disso, a consulta completa espera pelo menos 10 min até o reset.</p></div><div class="val"><b>500 pontos</b></div></div></div></figure>
+<div class="prose"><p>Quando a cota acaba, nada é consultado até o reset, nem o refresh manual. A faixa diz &quot;GitHub rate limit reached — resumes at 18:40&quot;. Quando o GitHub pede para desacelerar, o widget espera o tempo pedido e dobra o intervalo, até 30 min. O intervalo volta ao normal depois de uma consulta bem-sucedida.</p></div>
+
+</section>
+<section id="decisions" aria-labelledby="decisions-h"><h2 id="decisions-h">7. Decisões que mudam o que você aprova</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="adrs/adr-001.md">adrs/adr-001.md</a> <a href="adrs/adr-002.md">adrs/adr-002.md</a> <a href="adrs/adr-003.md">adrs/adr-003.md</a> <a href="adrs/adr-004.md">adrs/adr-004.md</a></p><div class="dec"><div><span class="tag ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>Escolhido</span> <a class="adr" href="adrs/adr-001.md">ADR-001</a><h3>Polling híbrido</h3><p>Checagem de <code>/notifications</code> com ETag a cada 60 s, mais a consulta GraphQL completa a cada 3 min ou quando há atividade.</p><p class="why">A resposta 304 com ETag não consome cota; a consulta completa a cada minuto custaria ≈ 17% da cota por hora.</p></div><div><span class="tag no"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Descartado</span><div class="alt"><h4>GraphQL a cada 60 s</h4><p>Caro demais para um widget sempre ligado.</p></div><div class="alt"><h4>Só notificações</h4><p>Elas não trazem CI, conflito nem decisão de review.</p></div></div></div><div class="dec"><div><span class="tag ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>Escolhido</span> <a class="adr" href="adrs/adr-002.md">ADR-002</a><h3>O backend Python decide tudo</h3><p>Um script Python stdlib consulta o gh, classifica, compara com o estado salvo e decide notificações e som, devolvendo só códigos; o QML escreve todo o texto (traduzível) e desenha.</p><p class="why">As regras ficam testáveis com fixtures; a trava de arquivo nunca segura a rede, então um clique nunca espera nem é sobrescrito por uma consulta lenta.</p></div><div><span class="tag no"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Descartado</span><div class="alt"><h4>Lógica em QML com LocalStorage</h4><p>Difícil de testar e sem trava entre instâncias.</p></div><div class="alt"><h4>Serviço residente (systemd/DBus)</h4><p>Quebra a instalação por cópia e aumenta a manutenção.</p></div></div></div><div class="dec"><div><span class="tag ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>Escolhido</span> <a class="adr" href="adrs/adr-004.md">ADR-004</a><h3>Som pelo canberra, notificação pelo evento do Plasma</h3><p>A notificação usa o evento <code>notification</code> do <code>plasma_workspace</code>, que não toca som; o som toca à parte com <code>canberra-gtk-play</code>.</p><p class="why">Um plasmoid não consegue instalar o próprio notifyrc; o canberra segue o tema de som do usuário.</p></div><div><span class="tag no"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Descartado</span><div class="alt"><h4>notifyrc próprio com sons</h4><p>Exige instalação fora do <code>kpackagetool6</code>.</p></div><div class="alt"><h4>QtMultimedia</h4><p>Não resolve os sons do tema.</p></div></div></div><h3 class="h4 others">Outras decisões</h3><ul class="adrs"><li><a href="adrs/adr-003.md"><code>ADR-003</code></a><span>Two filter levels — scope silences, view filters only narrow</span><small>Accepted</small></li></ul>
+
+</section>
+<section id="states" aria-labelledby="states-h"><h2 id="states-h">8. Erros e estados</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_dx.md#errors">_dx.md#errors</a> <a href="_uiux.md#s9-placeholders">_uiux.md#s9-placeholders</a></p><div class="prose"><p>O widget nunca mostra contagens zeradas antes da primeira consulta. Ele mostra &quot;Checking GitHub…&quot;. Sem o gh instalado, o popup diz &quot;GitHub CLI not found&quot;. Sem login, mostra o comando <code>gh auth login --hostname github.com</code> com botão de copiar. Offline, a última lista continua visível, com a faixa &quot;Offline — showing data from 14:02&quot; e o ícone esmaecido. Se o token não dá acesso às notificações, o widget atualiza só a cada 3 min e explica isso nas configurações.</p>
+<p>Para diagnóstico, o mesmo backend roda no terminal:</p></div>
+<figure class="tabs" role="group" aria-label="Exemplos de código"><input class="sr" type="radio" name="ov-19" id="ov-19-0" checked><input class="sr" type="radio" name="ov-19" id="ov-19-1"><input class="sr" type="radio" name="ov-19" id="ov-19-2">
+<div class="tablist"><label for="ov-19-0"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg><span>Ver o que o widget vê</span></label><label for="ov-19-1"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg><span>Estado salvo</span></label><label for="ov-19-2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg><span>Recomeçar</span></label></div><div class="tp"><p class="tpl">Ver o que o widget vê</p><p>Imprime o snapshot completo, com motivos e cota, sem gravar estado nem avisar.</p><pre><code>python3 contents/code/radar.py poll --host github.com --dry-run
+</code></pre></div><div class="tp"><p class="tpl">Estado salvo</p><pre><code>python3 contents/code/radar.py state --host github.com
+</code></pre></div><div class="tp"><p class="tpl">Recomeçar</p><p>A próxima consulta volta a ser silenciosa (baseline).</p><pre><code>python3 contents/code/radar.py act --host github.com reset
+</code></pre></div></figure>
+
+</section>
+<section id="scope" aria-labelledby="scope-h"><h2 id="scope-h">9. Fora do escopo</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#non-goals-out-of-scope">_spec.md#non-goals-out-of-scope</a></p><ul class="not"><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg><span>Agir no GitHub (aprovar, comentar, fazer merge, pedir review de novo)<small>O widget é somente leitura por decisão sua.</small></span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg><span>Vários hosts ou contas na mesma instância<small>Adicione outra instância do widget para outro host.</small></span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg><span>Repos que você só observa, menções soltas, discussions e releases<small>Fora de &quot;criei, me pediram review, revisei, me atribuíram&quot;.</small></span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg><span>Publicação na KDE Store<small>Convenção do plugin; só GitHub Releases.</small></span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg><span>Avatares baixados do GitHub<small>A rede fica restrita ao gh.</small></span></li></ul>
+
+</section>
+<section id="delivery" aria-labelledby="delivery-h"><h2 id="delivery-h">10. Ordem de entrega</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_slices.md">_slices.md</a></p><div class="prose"><p>Primeiro vem o backend com a classificação. Logo depois vêm o ícone e a lista, e com isso o widget já resolve o problema central no seu painel. Em seguida vêm o polling híbrido e as notificações. Filtros, ações por item e configurações podem andar em paralelo. A publicação fecha.</p></div>
+<p>8 entregas em 5 ondas. Cada quadrado é um teste automático. São 133 testes no total.</p>
+<figure><div class="legend" aria-hidden="true"><span><i class="u ut"></i>Unidade</span><span><i class="u it"></i>Integração</span><span><i class="u e2e"></i>Ponta a ponta</span></div>
+<ol class="road"><li class="wave"><span>Onda 1</span></li><li><b>S1</b><div><h3 class="h4">Backend que consulta e classifica</h3><p>backend</p></div>
+<div class="units"><strong>68</strong><span class="mute">68 testes: 54 de unidade · 14 de integração</span></div></li><li class="wave"><span>Onda 2</span><small>2 entregas podem correr em paralelo</small></li><li><b>S2</b><div><h3 class="h4">Ícone com badge e lista agrupada</h3><p>frontend · depois de <code>S1</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u e2e"></i><i class="u e2e"></i><i class="u e2e"></i><i class="u e2e"></i><i class="u e2e"></i></span><span class="mute">8 testes: 3 de unidade · 5 de ponta a ponta</span></div></li><li class="stop"><b><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></b><div><span class="sr">Marco: </span>No seu painel: o número do que precisa de você e a lista Needs me → Changed → Waiting, atualizada a cada 3 min.</div></li><li><b>S3</b><div><h3 class="h4">Polling híbrido e proteção da cota</h3><p>backend · depois de <code>S1</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u it"></i><i class="u it"></i><i class="u it"></i><i class="u it"></i><i class="u it"></i></span><span class="mute">13 testes: 8 de unidade · 5 de integração</span></div></li><li class="wave"><span>Onda 3</span></li><li><b>S4</b><div><h3 class="h4">Notificações, sons e Não perturbe</h3><p>frontend &#43; backend · depois de <code>S2</code>, <code>S3</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u it"></i><i class="u it"></i><i class="u it"></i><i class="u e2e"></i><i class="u e2e"></i><i class="u e2e"></i></span><span class="mute">19 testes: 13 de unidade · 3 de integração · 3 de ponta a ponta</span></div></li><li class="stop"><b><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></b><div><span class="sr">Marco: </span>MVP completo: você é avisado quando algo passa a precisar de você.</div></li><li class="wave"><span>Onda 4</span><small>3 entregas podem correr em paralelo</small></li><li><b>S5</b><div><h3 class="h4">Escopo e filtros de visão</h3><p>frontend &#43; backend · depois de <code>S4</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u it"></i><i class="u e2e"></i></span><span class="mute">9 testes: 7 de unidade · 1 de integração · 1 de ponta a ponta</span></div></li><li><b>S6</b><div><h3 class="h4">Snooze, mute e copiar</h3><p>frontend &#43; backend · depois de <code>S4</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u ut"></i><i class="u it"></i><i class="u e2e"></i></span><span class="mute">11 testes: 9 de unidade · 1 de integração · 1 de ponta a ponta</span></div></li><li><b>S7</b><div><h3 class="h4">Páginas de configuração e sons</h3><p>frontend · depois de <code>S4</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u it"></i><i class="u e2e"></i><i class="u e2e"></i><i class="u e2e"></i></span><span class="mute">4 testes: 1 de integração · 3 de ponta a ponta</span></div></li><li class="wave"><span>Onda 5</span></li><li><b>S8</b><div><h3 class="h4">README, screenshots e publicação</h3><p>docs/release · depois de <code>S5</code>, <code>S6</code>, <code>S7</code></p></div>
+<div class="units"><span class="sq" aria-hidden="true"><i class="u e2e"></i></span><span class="mute">1 teste: 1 de ponta a ponta</span></div></li><li class="stop"><b><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></b><div><span class="sr">Marco: </span>plasma-reviewradar público com release v0.1.0.</div></li></ol></figure>
+
+</section>
+<section id="confirm" aria-labelledby="confirm-h"><h2 id="confirm-h">11. Para conferir antes de aprovar</h2><p class="src"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>Fonte:</span> <a href="_spec.md#assumptions-and-defaults">_spec.md#assumptions-and-defaults</a> <a href="_spec.md#notifications-and-sound">_spec.md#notifications-and-sound</a> <a href="_spec.md#known-risks">_spec.md#known-risks</a></p><ol class="last"><li><div><h3 class="h4">Suposições que a entrevista não decidiu</h3>Item recém-atribuído conta como <em>Needs me</em> até ser visto. Pedido de review retirado some em silêncio. Um review de outra pessoa conta como novo comentário.</div><a href="#rules">Ver seção 3</a></li><li><div><h3 class="h4">Limite de 200 itens por conjunto</h3>Acima de 200 PRs abertos num conjunto, a lista corta e o rodapé avisa &quot;Showing 200 of N&quot;.</div><a href="#polling">Ver seção 6</a></li><li><div><h3 class="h4">Checagem rápida depende do escopo do token</h3>Se o login do gh não tiver acesso a <code>/notifications</code>, a latência sobe para até 3 min. A correção sugerida é <code>gh auth refresh -s notifications</code>.</div><a href="#states">Ver seção 8</a></li><li><div><h3 class="h4">Sons dependem do libcanberra</h3>Sem <code>canberra-gtk-play</code>, não há som; só notificações. Ele está instalado nesta máquina.</div><a href="#decisions">Ver seção 7</a></li><li><div><h3 class="h4">Revisão por pares aplicada, sem segunda rodada</h3>Uma rodada de revisão encontrou 6 bloqueadores e 16 melhorias; todos foram incorporados (resumo em <code>qa/peer-review-summary-round1.md</code>). As correções não passaram por uma segunda revisão.</div><a href="#decisions">Ver seção 7</a></li><li><div><h3 class="h4">Duas instâncias na mesma conta custam o dobro</h3>Instâncias independentes fazem consultas e avisos separados. É a escolha que você fez; o README vai recomendar uma instância por conta.</div><a href="#notify">Ver seção 4</a></li></ol>
+
+</section>
+<section id="ov-files" aria-labelledby="ov-files-h"><h2 id="ov-files-h">Textos originais</h2>
+<p>Os detalhes de implementação ficam nestes arquivos da spec.</p>
+<div class="tree"><div><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>review-radar</div><ul><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="_dx.md"><code>_dx.md</code></a><span>2.388 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="_slices.md"><code>_slices.md</code></a><span>744 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="_spec.md"><code>_spec.md</code></a><span>6.799 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="_tests.md"><code>_tests.md</code></a><span>5.277 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="_uiux.md"><code>_uiux.md</code></a><span>2.786 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="_user_stories.md"><code>_user_stories.md</code></a><span>4.822 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="adrs/adr-001.md"><code>adrs/adr-001.md</code></a><span>626 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="adrs/adr-002.md"><code>adrs/adr-002.md</code></a><span>611 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="adrs/adr-003.md"><code>adrs/adr-003.md</code></a><span>422 palavras</span></li><li><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><a href="adrs/adr-004.md"><code>adrs/adr-004.md</code></a><span>519 palavras</span></li></ul></div></section>
+</main></div>
+</body></html>

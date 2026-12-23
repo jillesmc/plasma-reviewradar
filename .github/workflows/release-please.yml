@@ -1,0 +1,37 @@
+# Conventional Commits on main -> release PR (CHANGELOG + KPlugin.Version bump).
+# Merging that PR creates the tag + GitHub Release with the .plasmoid attached.
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v5
+
+      - if: ${{ steps.release.outputs.release_created }}
+        uses: actions/checkout@v7
+
+      - name: Build and attach the .plasmoid package
+        if: ${{ steps.release.outputs.release_created }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          python3 -c "import json; json.load(open('metadata.json'))"
+          find contents -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
+          find contents -name '__pycache__' -prune -exec rm -rf {} +
+          id=$(python3 -c "import json; print(json.load(open('metadata.json'))['KPlugin']['Id'])")
+          file="${id}-${TAG#v}.plasmoid"
+          zip -r -q "$file" metadata.json contents LICENSE
+          gh release upload "$TAG" "$file" --clobber
