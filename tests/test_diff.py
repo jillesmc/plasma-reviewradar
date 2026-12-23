@@ -11,7 +11,7 @@ from helpers import LOGIN, node
 from radar.clock import iso, parse_iso
 from radar import schedule
 from radar.diff import (Fetched, Transition, absent_ids, apply_mute, apply_seen, apply_snooze, build_events,
-                        describe_change, merge_poll, reconcile, tomorrow_morning)
+                        describe_change, merge_poll, own_change_only, reconcile, tomorrow_morning)
 from radar.settings import Settings, scope_hash
 from radar.state import empty_state
 
@@ -339,6 +339,34 @@ class BaselineAndScope(unittest.TestCase):
         r = poll(acted.state, [draft], at(5), settings=wide)
         self.assertEqual((r.transitions, row(r, "PR_D")["changed"]), ([], False))
 
+    def test_ut115_widening_never_baselines_a_stale_node(self):
+        """UT-115 (R1-005): an excluded item closes while silenced (never looked up); the exclusion is
+        removed and a cache tick or act evaluates first -> it stays out of scope there; the next full
+        query looks it up, finds it closed and baselines it: no popup, no sound (Safety invariant 7)."""
+        narrow = Settings(excluded_repos=("acme/legacy",), notify_changed=True)
+        wide = Settings(notify_changed=True)
+        legacy = node("PR_L", repo="acme/legacy", author=LOGIN, checks="PENDING", decision="REVIEW_REQUIRED",
+                      requests=[("User", "bob")])
+        keep = node("PR_1", author=LOGIN, checks="PENDING", decision="REVIEW_REQUIRED")
+        r = poll(fresh(), [keep, legacy], at(0), settings=wide)
+        r = poll(r.state, [keep], at(5), settings=narrow)  # excluded: absent from search, never looked up
+        self.assertEqual(absent_ids(r.state, {"PR_1"}, [], narrow), [])
+        self.assertFalse(r.state["items"]["PR_L"]["inScope"])
+        tick = reconcile(r.state, LOGIN, wide, at(6), False, commit_scope=False)
+        acted = reconcile(r.state, LOGIN, wide, at(6), False, emit=False, commit_scope=False)
+        for evaluated in (tick, acted):
+            self.assertIsNone(row(evaluated, "PR_L"))
+            self.assertEqual((evaluated.transitions, evaluated.events["sound"]), ([], None))
+            self.assertFalse(evaluated.state["items"]["PR_L"]["inScope"])
+            self.assertEqual(evaluated.state["scopeHash"], scope_hash(narrow))
+        self.assertEqual(absent_ids(tick.state, {"PR_1"}, [], wide), ["PR_L"])
+        r = poll(tick.state, [keep], at(8), settings=wide, lookups={"PR_L": dict(legacy, state="CLOSED")})
+        self.assertEqual((r.transitions, r.events["popups"], r.events["sound"], r.events["summary"]),
+                         ([], [], None, None))
+        self.assertEqual((row(r, "PR_L")["section"], row(r, "PR_L")["change"]), ("changed", {"code": "closed"}))
+        again = poll(r.state, [keep], at(11), settings=wide)
+        self.assertEqual(again.transitions, [])
+
     def test_ut080_out_of_scope_counted_never_notified(self):
         """UT-080: out-of-scope items -> counts.out_of_scope equals their number; never in transitions."""
         base = [mine(0)]
@@ -476,8 +504,8 @@ class Notifications(unittest.TestCase):
         self.assertEqual(r.events["sound"], "changed")
 
     def test_my_own_reply_is_not_announced(self):
-        """R1-001: alice comments on a PR I reviewed (needs me); I reply on github.com without opening it
-        from the widget -> entered_waiting, no sound, and the summary never credits my own login."""
+        """R1-001 + my own actions: alice comments on a PR I reviewed (needs me); I reply on github.com
+        without opening it from the widget -> entered_waiting, not changed (implicit seen), no sound."""
         kw = dict(author="alice", relations=("reviewed",), checks="SUCCESS")
         r = poll(fresh(), [node("PR_2", **kw)], at(0))
         r = poll(r.state, [node("PR_2", comment=("alice", "2026-12-23T18:05:00Z"), **kw)], at(5))
@@ -486,7 +514,8 @@ class Notifications(unittest.TestCase):
                  settings=ALL_SOUNDS)
         self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("entered_waiting", "awaiting_author")])
         self.assertNotIn("became_changed", [t.kind for t in r.transitions])
-        self.assertEqual(row(r, "PR_2")["change"], {"code": "updated"})
+        self.assertEqual((row(r, "PR_2")["changed"], row(r, "PR_2")["change"], row(r, "PR_2")["section"]),
+                         (False, None, "waiting"))
         self.assertNotEqual(r.events["sound"], "changed")
 
     def test_change_summary_skips_my_own_activity(self):
@@ -498,6 +527,93 @@ class Notifications(unittest.TestCase):
         self.assertEqual(describe_change(seen, both, LOGIN), {"code": "review", "login": "alice"})
         other = {"lastComment": "bob@2026-12-23T18:10:00Z", "lastReview": ""}
         self.assertEqual(describe_change(seen, other, LOGIN), {"code": "comment", "login": "bob"})
+
+    def requested(self, **kw):
+        """A PR by alice whose review is requested from me, or (after my review) reviewed by me."""
+        base = dict(author="alice", checks="SUCCESS", decision="REVIEW_REQUIRED")
+        base.update(kw)
+        if "requests" not in kw:
+            base["requests"] = [("User", LOGIN), ("User", "bob")]
+            base.setdefault("relations", ("review_requested",))
+        return node("PR_R", **base)
+
+    def test_ut111_my_review_on_requested_pr_is_not_a_change(self):
+        """UT-111: a review-requested PR, opened from the widget; I submit a comment review on github.com
+        (my request is removed) -> not changed, no became_changed, no sound; the seen facts advance."""
+        r = poll(fresh(), [self.requested()], at(0))
+        seen, _ = act_seen(r.state, ["PR_R"], at(1))
+        after = self.requested(review=(LOGIN, "2026-12-23T18:04:00Z"), requests=[("User", "bob")],
+                               relations=("reviewed",))
+        r = poll(seen.state, [after], at(5))
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("entered_waiting", "awaiting_author")])
+        self.assertEqual((r.events["sound"], r.events["popups"]), (None, []))
+        self.assertEqual((row(r, "PR_R")["changed"], row(r, "PR_R")["change"], row(r, "PR_R")["section"]),
+                         (False, None, "waiting"))
+        entry = r.state["items"]["PR_R"]
+        self.assertEqual((entry["seenFingerprint"], entry["seenFacts"]), (entry["fingerprint"], entry["facts"]))
+        self.assertEqual(r.counts["anyChanged"], 0)
+        again = poll(r.state, [after], at(10), settings=ALL_SOUNDS)
+        self.assertEqual((again.transitions, again.events["sound"]), ([], None))
+
+    def test_ut112_my_approval_changing_review_decision_is_not_a_change(self):
+        """UT-112: my approval moves reviewDecision REVIEW_REQUIRED -> APPROVED (and removes my request)
+        -> not changed, no became_changed popup or changed sound, even with every class enabled."""
+        settings = Settings(notify_changed=True, sound_needs_me=True, sound_changed=True, sound_waiting=False)
+        r = poll(fresh(), [self.requested()], at(0), settings=settings)
+        seen, _ = act_seen(r.state, ["PR_R"], at(1), settings=settings)
+        approved = self.requested(decision="APPROVED", review=(LOGIN, "2026-12-23T18:04:00Z"),
+                                  requests=[("User", "bob")], relations=("reviewed",))
+        r = poll(seen.state, [approved], at(5), settings=settings)
+        self.assertNotIn("became_changed", [t.kind for t in r.transitions])
+        self.assertEqual((r.events["sound"], r.events["popups"]), (None, []))
+        self.assertEqual((row(r, "PR_R")["changed"], row(r, "PR_R")["change"]), (False, None))
+
+    def test_ut113_change_by_someone_else_after_my_review_counts(self):
+        """UT-113: after my review was absorbed, bob comments -> changed as usual (summary names bob,
+        new_comment needs me); a CI change by others on a seen item -> became_changed with the changed sound."""
+        r = poll(fresh(), [self.requested()], at(0))
+        mine_kw = dict(review=(LOGIN, "2026-12-23T18:04:00Z"), requests=[("User", "bob")], relations=("reviewed",))
+        r = poll(r.state, [self.requested(**mine_kw)], at(5))
+        self.assertFalse(row(r, "PR_R")["changed"])
+        r2 = poll(r.state, [self.requested(comment=("bob", "2026-12-23T18:08:00Z"), **mine_kw)], at(10))
+        self.assertEqual((row(r2, "PR_R")["changed"], row(r2, "PR_R")["change"]),
+                         (True, {"code": "comment", "login": "bob"}))
+        self.assertEqual([(t.kind, t.reason) for t in r2.transitions], [("entered_needs_me", "new_comment")])
+        self.assertEqual(r2.events["sound"], "needs_me")
+        r3 = poll(r.state, [self.requested(checks="FAILURE", **mine_kw)], at(10))
+        self.assertEqual([(t.kind, t.reason) for t in r3.transitions], [("became_changed", "checks")])
+        self.assertEqual(r3.events["sound"], "changed")
+        # my review together with someone else's fact change is not absorbed
+        both = self.requested(checks="FAILURE", review=(LOGIN, "2026-12-23T18:04:00Z"),
+                              requests=[("User", "bob")], relations=("reviewed",))
+        r4 = poll(poll(fresh(), [self.requested()], at(0)).state, [both], at(5))
+        self.assertEqual(row(r4, "PR_R")["change"], {"code": "checks", "from": "passing", "to": "failing"})
+
+    def test_ut114_own_change_only_rule(self):
+        """UT-114: own_change_only explains a fact only by my own latest comment/review."""
+        seen = {"state": "OPEN", "checks": "SUCCESS", "reviewDecision": "REVIEW_REQUIRED", "mergeable": "MERGEABLE",
+                "draft": "false", "reviewRequests": f"Team:acme/core,User:bob,User:{LOGIN}", "lastComment": "",
+                "lastReview": "", "assignees": ""}
+        my_review = {"lastReview": f"{LOGIN.upper()}@2026-12-23T18:04:00Z"}
+        self.assertTrue(own_change_only(seen, {**seen, "lastComment": f"{LOGIN}@t"}, LOGIN))
+        self.assertTrue(own_change_only(seen, {**seen, **my_review, "reviewDecision": "APPROVED",
+                                               "reviewRequests": "Team:acme/core,User:bob"}, LOGIN))
+        self.assertTrue(own_change_only(seen, {**seen, **my_review, "reviewRequests": "User:bob"}, LOGIN,
+                                        team_requested=True))
+        not_mine = [
+            {**seen, "reviewDecision": "APPROVED"},                                   # no review by me
+            {**seen, "lastComment": f"{LOGIN}@t", "reviewDecision": "APPROVED"},      # a comment explains no decision
+            {**seen, **my_review, "reviewRequests": f"Team:acme/core,User:{LOGIN}"},  # bob's request removed
+            {**seen, **my_review, "reviewRequests": f"{seen['reviewRequests']},User:carol"},  # added request
+            {**seen, **my_review, "reviewRequests": "User:bob"},                      # team removed, not team-requested
+            {**seen, **my_review, "checks": "FAILURE"},                               # CI is never mine
+            {**seen, "lastComment": "alice@t"},
+            dict(seen),                                                               # nothing moved
+        ]
+        for facts in not_mine:
+            self.assertFalse(own_change_only(seen, facts, LOGIN), facts)
+        self.assertFalse(own_change_only(None, {**seen, "lastComment": f"{LOGIN}@t"}, LOGIN))
+        self.assertFalse(own_change_only(seen, {**seen, "lastComment": f"{LOGIN}@t"}, ""))
 
     def test_ut036_one_sound_by_priority(self):
         """UT-036: one sound per poll, needs_me > changed > waiting; waiting off by default."""
@@ -605,6 +721,22 @@ class SnoozeAndMute(unittest.TestCase):
         self.assertEqual((row(r, "PR_M0")["changed"], row(r, "PR_M0")["change"]),
                          (True, {"code": "checks", "from": "running", "to": "failing"}))
         self.assertIsNone(r.state["items"]["PR_M0"]["snooze"])
+
+    def test_ut054_my_own_comment_does_not_end_until_change(self):
+        """UT-054 + my own actions: my own comment never ends an until-change snooze; a later comment by
+        someone else does, with the summary measured from my comment."""
+        kw = dict(author=LOGIN, checks="PENDING", decision="REVIEW_REQUIRED")
+        r = poll(fresh(), [node("PR_M0", **kw)], at(0))
+        r, _ = act(r.state, lambda st: apply_snooze(st, "PR_M0", "change", at(0)), at(0))
+        r = poll(r.state, [node("PR_M0", comment=(LOGIN, "2026-12-23T18:05:00Z"), **kw)], at(5),
+                 settings=ALL_SOUNDS)
+        self.assertIsNone(row(r, "PR_M0"))
+        self.assertEqual((r.transitions, r.events["sound"]), ([], None))
+        self.assertEqual(r.state["items"]["PR_M0"]["snooze"]["untilChange"], r.state["items"]["PR_M0"]["fingerprint"])
+        r = poll(r.state, [node("PR_M0", comment=("bot", "2026-12-23T18:09:00Z", "Bot"), **kw)], at(10))
+        self.assertEqual((row(r, "PR_M0")["changed"], row(r, "PR_M0")["change"]),
+                         (True, {"code": "comment", "login": "bot"}))
+        self.assertEqual([(t.kind, t.reason) for t in r.transitions], [("became_changed", "comment")])
 
     def test_ut055_snoozed_item_merged_returns_once(self):
         """UT-055: a snoozed item merged -> visible once with terminal MERGED; seen drops it."""

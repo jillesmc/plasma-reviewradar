@@ -253,7 +253,7 @@ The `change` object's `code`, with its parameters and the QML label:
 | `approved` / `changes_requested` | — | Approved / Changes requested |
 | `conflict` / `conflict_resolved` | — | Conflict / Conflict resolved |
 | `ready` / `draft` | — | Marked ready / Converted to draft |
-| `comment` / `review` | `login` | New comment by @x / New review by @x |
+| `comment` / `review` | `login` (never my own login: my own comment or review alone is an implicit seen, not a change) | New comment by @x / New review by @x |
 | `rerequested` | — | Review re-requested |
 | `snooze_ended` | — | Snooze ended |
 | `updated` | — | Updated (fallback: a fact changed with no specific code, e.g. assignees, or no seen facts exist) |

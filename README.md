@@ -25,7 +25,8 @@ A KDE Plasma 6 widget. It follows your system theme, colors, fonts, icons and lo
     your PR, CI failing, merge conflict, ready to merge, a new comment by a
     human, newly assigned.
   - **Changed**: something moved since you last looked, for example
-    "CI: running → passing", "Approved", "Merged".
+    "CI: running → passing", "Approved", "Merged". Your own comments and
+    reviews (and the approval or request removal they cause) never count.
   - **Waiting on others**: awaiting review, checks running, awaiting the
     author, open issues.
 
@@ -51,7 +52,9 @@ A KDE Plasma 6 widget. It follows your system theme, colors, fonts, icons and lo
 - **Light on the API rate limit.** Every 60 s it asks GitHub's notifications
   endpoint whether anything happened, which costs nothing when nothing did.
   One GraphQL query (about 21 points) refreshes everything every 3 minutes, or
-  sooner when there is activity, but never more often than once a minute. At
+  sooner when there is activity on an item it tracks (or a new review request
+  or assignment), but never more often than once a minute. Mentions and
+  watched threads elsewhere never trigger it. At
   the defaults that is about 420 of your 5 000 points per hour (≈ 8%). It backs
   off when the budget runs low or GitHub asks it to slow down.
 - **Read-only and private.** It never writes to GitHub. It talks to GitHub only

@@ -54,6 +54,36 @@ class HybridTiming(unittest.TestCase):
         # a 200 whose threads predate the last full run is no activity
         self.assertFalse(plan_tick(st, NOW, S, notif=(200, [thread(150)])).run_full)
 
+    def test_ut116_only_relevant_threads_trigger_early(self):
+        """UT-116: early triggers come only from threads on tracked items or with an item-creating reason."""
+        st = state(last_full=100)
+        st["items"]["PR_1"] = {"node": {"repo": "Acme/API", "number": 41}}
+
+        def note(reason, url):
+            return {"id": reason, "reason": reason, "updated_at": ago(30), "subject": {"url": url}}
+
+        untracked = "https://api.github.com/repos/compozy/compozy/pulls/99"
+        tracked = "https://api.github.com/repos/acme/api/pulls/41"
+        mention = note("mention", untracked)
+        self.assertEqual(schedule.relevant_threads([mention], st, S), [])
+        self.assertFalse(plan_tick(st, NOW, S, notif=(200, schedule.relevant_threads([mention], st, S))).run_full)
+        for reason in ("subscribed", "ci_activity", "state_change", "comment", "team_mention"):
+            self.assertEqual(schedule.relevant_threads([note(reason, untracked)], st, S), [], reason)
+        for reason in ("review_requested", "author", "assign"):
+            kept = schedule.relevant_threads([note(reason, untracked)], st, S)
+            self.assertEqual(len(kept), 1, reason)
+            self.assertTrue(plan_tick(st, NOW, S, notif=(200, kept)).early)
+        on_tracked = note("mention", tracked)
+        self.assertEqual(schedule.relevant_threads([on_tracked, mention], st, S), [on_tracked])
+        issue = note("subscribed", "https://api.github.com/repos/acme/api/issues/41")
+        self.assertEqual(schedule.relevant_threads([issue], st, S), [issue])
+        other = note("subscribed", "https://api.github.com/repos/acme/api/pulls/410")
+        self.assertEqual(schedule.relevant_threads([other, {"reason": "mention"}, None], st, S), [])
+        team = Settings(include_team_requests=True)
+        self.assertEqual(len(schedule.relevant_threads([note("team_mention", untracked)], st, team)), 1)
+        no_assigned = Settings(include_assigned=False)
+        self.assertEqual(schedule.relevant_threads([note("assign", untracked)], st, no_assigned), [])
+
     def test_ut082_sixty_second_gap(self):
         """UT-082: activity 59 s after the last full -> no full; at 60 s -> full."""
         self.assertFalse(plan_tick(state(last_full=59), NOW, S, notif=(200, [thread(10)])).run_full)

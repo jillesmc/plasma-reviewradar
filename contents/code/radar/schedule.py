@@ -4,7 +4,8 @@ Hybrid polling (ADR-001):
 - the /notifications check runs every max(notificationsInterval, X-Poll-Interval)
   while the mode is `normal` and the endpoint is available;
 - the full GraphQL query runs every effective full interval, or early when the
-  notifications check shows a thread updated after the last full run, but never
+  notifications check shows a relevant thread (`relevant_threads`: a tracked item,
+  or a reason that can create one) updated after the last full run, but never
   within 60 s of the previous full run;
 - a forced refresh skips the interval wait, at most once per 10 s, never inside
   an exhausted-limit window or a secondary-limit wait.
@@ -20,6 +21,7 @@ Outside `normal` there are no notifications checks and no early triggers.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -121,6 +123,45 @@ def newest_activity(threads) -> datetime | None:
         if moment and (newest is None or moment > newest):
             newest = moment
     return newest
+
+
+SUBJECT_URL = re.compile(r"/repos/([^/]+/[^/]+)/(?:pulls|issues)/(\d+)(?:$|[/?#])")
+CREATING_REASONS = ("review_requested", "author")  # can bring a new item into the tracked set
+
+
+def _subject(thread: dict) -> tuple[str, int] | None:
+    """(repo lower-cased, number) from a thread's subject.url, or None."""
+    url = ((thread or {}).get("subject") or {}).get("url") or ""
+    match = SUBJECT_URL.search(url)
+    return (match.group(1).lower(), int(match.group(2))) if match else None
+
+
+def relevant_threads(threads, state: dict, settings: Settings) -> list:
+    """The notification threads that can affect what we track (only these trigger an early full query).
+
+    A thread is relevant when its subject (repo + number from subject.url) is an item already in
+    state (any relation, any lifecycle), or when its reason can create a new tracked item:
+    review_requested and author always, team_mention only with includeTeamRequests, assign only
+    with includeAssigned. Anything else (mention, subscribed, ci_activity, state_change, comment ...)
+    on an untracked item is ignored, so busy untracked threads never spend the GraphQL budget.
+    """
+    tracked = set()
+    for entry in (state.get("items") or {}).values():
+        node = (entry or {}).get("node") or {}
+        if node.get("repo") and node.get("number") is not None:
+            tracked.add(((node["repo"] or "").lower(), int(node["number"])))
+    creating = set(CREATING_REASONS)
+    if settings.include_team_requests:
+        creating.add("team_mention")
+    if settings.include_assigned:
+        creating.add("assign")
+    out = []
+    for thread in threads or []:
+        if not isinstance(thread, dict):
+            continue
+        if _subject(thread) in tracked or thread.get("reason") in creating:
+            out.append(thread)
+    return out
 
 
 def _failed_last(full: dict) -> bool:

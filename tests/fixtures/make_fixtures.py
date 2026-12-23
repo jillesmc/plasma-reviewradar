@@ -187,6 +187,30 @@ def build():
          "repository": {"full_name": "acme/api"}},
     ]}
     out["scenario_activity"] = scenario(re_nodes, re_search, notifications=activity)
+    # a busy mention-only thread on an untracked repo never triggers an early full query (E2E-013)
+    mention = {"etag": 'W/"men"', "threads": [
+        {"id": "9002", "reason": "mention", "unread": True, "updated_at": T + "18:00:30Z",
+         "subject": {"title": "Untracked discussion", "type": "PullRequest",
+                     "url": "https://api.github.com/repos/compozy/compozy/pulls/99"},
+         "repository": {"full_name": "compozy/compozy"}},
+    ]}
+    out["scenario_mention_untracked"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications=mention)
+    # any thread on an item already tracked does (here: a subscribed thread on acme/api#41)
+    tracked = {"etag": 'W/"trk"', "threads": [
+        {"id": "9003", "reason": "subscribed", "unread": True, "updated_at": T + "18:00:30Z",
+         "subject": {"title": "Tracked PR", "type": "PullRequest",
+                     "url": "https://api.github.com/repos/acme/api/pulls/41"},
+         "repository": {"full_name": "acme/api"}},
+    ]}
+    out["scenario_activity_tracked"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications=tracked)
+    # a review request on an item not tracked yet can create one: early full query
+    request = {"etag": 'W/"req"', "threads": [
+        {"id": "9004", "reason": "review_requested", "unread": True, "updated_at": T + "18:00:30Z",
+         "subject": {"title": "New request", "type": "PullRequest",
+                     "url": "https://api.github.com/repos/acme/new/pulls/1"},
+         "repository": {"full_name": "acme/new"}},
+    ]}
+    out["scenario_request_untracked"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications=request)
     return out
 
 

@@ -181,6 +181,24 @@ class PollerTests(CliTestCase):
                           RADAR_NOW="2026-12-23T18:01:20Z")  # activity 18:00:30 < last full 18:00:40
         self.assertEqual((waiting["source"], waiting["notifications"]), ("cache", "200"))
 
+    def test_it026_untracked_mention_never_triggers_early(self):
+        """IT-026 (E2E-013): a 200 whose only thread is a mention on an untracked repo -> no early full
+        query and no pending activity; a subscribed thread on a tracked item, or a review request on an
+        untracked one -> early full query."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        quiet = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_mention_untracked",
+                        RADAR_NOW="2026-12-23T18:01:00Z")
+        self.assertEqual((quiet["source"], quiet["notifications"]), ("cache", "200"))
+        self.assertEqual(quiet["nextPollAt"], "2026-12-23T18:02:00Z")  # the next check, not a gap-capped full
+        self.assertIsNone(env.state_file("github.com-octocat-42.json")["notifications"].get("activityAt"))
+        self.assertEqual(sum("graphql" in argv for argv in env.calls()), 1)
+        for scenario in ("scenario_activity_tracked", "scenario_request_untracked"):
+            other = self.make_env()
+            other.run("poll", "--instance", "42")
+            snap = other.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO=scenario, RADAR_NOW="2026-12-23T18:01:00Z")
+            self.assertEqual((snap["source"], snap["notifications"]), ("graphql", "200"), scenario)
+
     def test_manual_refresh_minimum(self):
         """--force at most once per 10 s (full.lastManualAt); a refused force is a normal tick."""
         env = self.make_env()

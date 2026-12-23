@@ -67,7 +67,7 @@ Canonical catalog: [Full user stories](_user_stories.md)
    - Open (also marks seen), mark seen, snooze (1 h / 4 h / tomorrow 09:00 / until it changes), copy URL, copy `gh pr checkout <n> -R owner/repo` (PRs only; on a host other than github.com, `gh pr checkout <url>`), mute.
 7. **Hybrid poller**
    - Every 60 s the backend checks the cheap `/notifications` endpoint with an ETag; a 304 costs nothing.
-   - The full GraphQL query runs every 3 min, or earlier when notifications show activity. The early run never comes sooner than 60 s after the previous one.
+   - The full GraphQL query runs every 3 min, or earlier when notifications show activity on a relevant thread (one that can affect what we track; see Polling and limits). The early run never comes sooner than 60 s after the previous one.
    - The poller backs off on low rate limits.
 
 Interaction: the poller feeds the classifier. The classifier output plus the user's seen/snooze/mute state feeds both the panel indicator and the notifier. Scope filters apply before classification output reaches the indicator and the notifier. View filters apply only to the popup list.
@@ -123,7 +123,13 @@ Each poll fetches these open, non-archived sets for the authenticated account on
 
 - "Human": the author's `__typename` is `User`, or the author login is in `botsAsHumans`. Any other author (`Bot`, `Mannequin`, or missing) is non-human. **A non-human action never creates `new_comment`**. It can only make the item `changed`.
 - **Changed**: each item has a fingerprint built **only from GitHub facts**: `reviewDecision`, checks state, `mergeable`, draft flag, `state`, latest comment/review author and timestamp, the requested-reviewer set and the assignee set. Derived values (status, reasons) and anything that depends on `seenAt` or on settings are excluded, so marking an item seen never makes it changed on the next poll.
-  - `changed = (current fingerprint ≠ seen fingerprint)`. The seen fingerprint is stored when the user opens the item, marks it seen or marks all seen.
+  - `changed = (current fingerprint ≠ seen fingerprint)`. The seen fingerprint is stored when the user opens the item, marks it seen or marks all seen, and by the implicit seen below.
+  - **My own actions never count as a change** (operator decision). When every fact that differs from `seenFacts` is explained by my own latest comment or review, the backend advances `seenFingerprint` and `seenFacts` to the current facts silently, as an implicit seen: the item is not changed, there is no `became_changed` transition, no changed sound and no change summary. Later changes by anyone else are measured from there and count as usual. A fact is explained by me when:
+    - `lastComment` or `lastReview` moved and now names my login (case-insensitive);
+    - `reviewDecision` moved while `lastReview` moved to me (my approval or change request);
+    - `reviewRequests` only lost entries while `lastReview` moved to me: my own user request, or a team request on a team-requested item (my review fulfils it).
+  - Any other differing fact (state, checks, mergeable, draft, assignees, an added request, a comment or review by anyone else) is not mine, and then the whole difference counts as today. GitHub data names no actor for merges, closes, pushes, draft flips or assignments, so those always count, also when I did them. Only the latest comment and latest review are known: someone else's review that is followed by mine within one poll interval is hidden behind mine, and a decision change in that interval is attributed to me.
+  - The implicit seen keeps `seenAt` (`new_comment` already ignores my own latest activity). Status transitions still follow their own rules: my review on a requested PR moves it needs-me → waiting (`entered_waiting`, which follows the waiting popup and sound settings, off by default).
   - A brand-new item gets `seen fingerprint = current` at baseline (first run), and `changed = true` otherwise. Outside baseline its transition is the entry into its own status (`entered_needs_me` or `entered_waiting`), never `became_changed`, because `changed` was never false. A new waiting PR therefore follows the waiting popup and sound settings (off by default).
   - The change summary names the first differing field in human words ("CI: running → failing", "Approved", "New comment by @alice", "Merged"). It compares the current facts with the facts stored at the last seen (`seenFacts`). When no coded field differs (for example only the assignees changed), or no seen facts exist, the summary is `updated` ("Updated").
 - **Section placement**: `needs_me` → *Needs me* section (with a changed dot on the row if changed); otherwise changed → *Changed* section; otherwise → *Waiting on others*.
@@ -133,7 +139,7 @@ Each poll fetches these open, non-archived sets for the authenticated account on
   - If it is still open and the lookup shows a relation still applies, the item is kept as it is (search flapping).
   - If it is still open but no relation applies any more (e.g. a review request was withdrawn), it is hidden silently. Its entry stays as a tombstone (`orphanSince`) for 3 days, keeping `seenFingerprint`, `notified`, snooze and mute. If the item returns within that time it continues from the tombstone without a transition. After 3 days the entry is deleted.
 - **Snooze**: hides the item until the chosen instant or, for *until it changes*, until its fingerprint differs from the fingerprint at snooze time. An expired snooze makes the item visible and `changed = true`.
-  - A timed snooze returns with the change `snooze_ended`. An *until it changes* snooze stores the facts at snooze time and returns with the summary of what changed.
+  - A timed snooze returns with the change `snooze_ended`. An *until it changes* snooze stores the facts at snooze time and returns with the summary of what changed. My own actions (rule above) never end it: when only they moved, the snooze fingerprint and facts advance silently.
   - Only a poll that emits events ends an expired snooze for good and announces the return. `act` and error snapshots show the item, and the next poll announces it.
   - Marking a returned item seen ends its snooze. A snooze that expires while the item is a tombstone is cleared, and the item returns without a transition.
 - **Mute**: hides the item until unmuted from the settings page. A muted item that gets closed or merged is dropped. Unmuting brings the item back without a popup or sound: its current conditions count as already announced.
@@ -173,6 +179,7 @@ Each poll fetches these open, non-archived sets for the authenticated account on
 | Low-budget threshold      | GraphQL `remaining < 500` | full interval stretched to ≥ 600 s until `resetAt` |
 
 - Rate modes, in precedence order: `exhausted` > `secondary_backoff` > `low_budget` > `normal`. Outside `normal` there are no notifications checks and no early triggers: the check exists only to feed the early trigger, and a backoff must not call the API. QML ticks keep running, gated by `nextPollAt`.
+- Early trigger: a notifications 200 triggers an early full query when a relevant thread was updated after the last full run. A thread is relevant only if it can affect what we track: its subject (repo + number parsed from `subject.url`) is an item already in the state (any relation), or its `reason` can create a new tracked item: `review_requested`, `author`, `assign` (only with `includeAssigned`) or `team_mention` (only with `includeTeamRequests`). Other threads on untracked items (`mention`, `subscribed`, `ci_activity`, `state_change`, `comment` …) never trigger an early run and never set `activityAt`. The 304/ETag check and the 60 s gap are unchanged. (E2E-013 found a busy mention-only thread on an untracked repo driving the budget toward the worst case.)
 - When `/notifications` is unavailable (`notifications_unavailable`), the endpoint is probed again only alongside a full query.
 - Exhausted primary limit: no queries until `resetAt`.
 - Secondary limit (HTTP 403/429 with `Retry-After`): wait `Retry-After`, then double the full interval up to 30 min, and restore it after one success.
@@ -187,6 +194,7 @@ Each poll fetches these open, non-archived sets for the authenticated account on
 - The scope settings are hashed (`scopeHash`) into the state. When the hash changes, ids that were not in scope before enter as baseline: no popups, no sound, not changed.
   - Each entry persists `inScope`, so an id newly in scope enters as baseline whichever path evaluates it first (poll, cache tick or `act`).
   - Only a successful full query commits the new `scopeHash`. Cache ticks, notifications-only ticks, `act` and error ticks keep the stored hash, so the next full query still baselines ids it fetches for the first time after the change (for example after an exclusion is removed).
+  - Out-of-scope entries are never looked up, so their node can be stale (an excluded item may have closed meanwhile). Those evaluations therefore never baseline a newly-in-scope id whose node the last full query did not refresh (`lastPresentAt` older than `full.lastSuccessAt`): it stays out of scope (hidden, `inScope` unchanged) until the next full query looks it up and baselines it there, so it is never announced later as merged or closed.
 
 ## User Experience
 
@@ -456,7 +464,7 @@ State file `${XDG_STATE_HOME:-~/.local/state}/reviewradar/<host>-<login>-<instan
 - `expectedTickAt ISO|null` — the `nextPollAt` recorded by the last tick that reached GitHub or waited on purpose. Catch-up is measured against it.
 - `catchUpPending BOOL` — a catch-up gap was detected. Transitions collapse into a catch-up summary until the next successful full query clears it.
 - `notifications.unavailable BOOL` — `/notifications` answered 403/404. It drives the degraded mode (probe only with a full query), the `notifications_unavailable` warning and `"notifications": "unavailable"` in the snapshot.
-- `notifications.activityAt ISO|null` — the newest thread `updated_at` seen by a notifications check. Activity newer than `full.lastRunAt` drives the early trigger.
+- `notifications.activityAt ISO|null` — the newest `updated_at` of a relevant thread (Polling and limits › Early trigger) seen by a notifications check. Activity newer than `full.lastRunAt` drives the early trigger.
 - `truncated LIST` — the last full query's `{relation, shown, total}` entries. Every snapshot (cache ticks too) reports it.
 - Per-instance pointer file `<host>-<instance>.instance.json` beside the state files: `{login, seq}`. `act` finds the account without calling `gh`, and `seq` stays monotonic across account switches.
 - Retention: entries that no full query has returned for 30 days (`lastPresentAt`), and are not muted, are pruned.
@@ -572,7 +580,7 @@ See the ADRs below. Minor decisions:
 - `statusCheckRollup` is null for repos without CI. It counts as "no checks", which satisfies `ready_to_merge`.
 - Plasma could change the `plasma_workspace/notification` event. Mitigation: the event exists since Plasma 5; on failure the `Notification` falls back to the default event.
 - Each GraphQL `search` adds secondary-limit pressure. Mitigation: 6 searches per full poll, at most once per 60 s, plus the backoff rules.
-- The full query costs about 21 points, 50% more than the first estimate of 14. Defaults use ≈ 8.4% of the hourly budget; sustained early triggers can reach ≈ 25%. Mitigation: early triggers need notifications activity newer than the last full run, the 60 s gap caps them, and the low-budget mode stretches the interval to ≥ 600 s below 500 remaining points. E2E-013 measures the real cost.
+- The full query costs about 21 points, 50% more than the first estimate of 14. Defaults use ≈ 8.4% of the hourly budget; sustained early triggers can reach ≈ 25%. Mitigation: early triggers need activity on a relevant thread (a tracked item, or a reason that can create one) newer than the last full run, the 60 s gap caps them, and the low-budget mode stretches the interval to ≥ 600 s below 500 remaining points. E2E-013 measures the real cost.
 - Two instances on the same account double the API cost and may both notify. Accepted: independence was the user's choice; the README says one instance per account is the normal setup.
 - QML `Notification` objects must stay referenced until closed, or their actions cannot fire. Implementation note for S4.
 
@@ -583,7 +591,7 @@ See the ADRs below. Minor decisions:
 3. Every `gh` call of one poll shares a 25 s deadline. QML never has two `poll` processes in flight for one instance: the single-flight flag clears on a result or on a 45 s watchdog, which is above the deadline.
 4. QML applies a snapshot only if its `seq` is greater than the last applied one. A late result can never overwrite a newer view.
 5. A transition key is emitted at most once while its condition holds (`notified` set), and marking it notified happens in the same locked write as the new state. Delivery is at most once: a discarded snapshot loses its popups instead of repeating them.
-6. Marking an item seen can never make it changed: the fingerprint holds GitHub facts only.
+6. Marking an item seen can never make it changed: the fingerprint holds GitHub facts only. My own comment or review alone never makes it changed either (implicit seen).
 7. Baseline, corrupt-state recovery and scope widening (`scopeHash` change) never emit popups or sounds.
 8. No GraphQL request is sent while `now < backoffUntil` or while `rate.remaining == 0` and `now < resetAt`, manual refresh included.
 9. Silenced items (out of scope, snoozed, muted) never contribute to counts, transitions, popups or sound.

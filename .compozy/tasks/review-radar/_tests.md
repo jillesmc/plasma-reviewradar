@@ -73,6 +73,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-013.AC-3 | Title-only edit not changed | UT-016 | — | — |
 | US-013.EC-1 | Revert before seen → not changed | UT-021 | — | — |
 | US-013.EC-2 | New item after baseline → "New" | UT-023 | — | — |
+| US-013 (own actions) | My own review/approval is not a change; changes by others still count | UT-111, UT-112, UT-113, UT-114 | — | — |
 | US-014 | Merged/closed shown once | UT-022 | IT-004 | — |
 | US-014.EC-1 | Deleted/inaccessible dropped | UT-027 | IT-004 | — |
 | US-014.EC-2 | Withdrawn request dropped silently | UT-028 | — | — |
@@ -98,7 +99,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-021.EC-2 | Account switch → baseline, old kept | UT-071 | IT-012 | — |
 | US-022 | Scope switches, exclusions, silenced counts | UT-045, UT-046, UT-080 | IT-013 | E2E-005 |
 | US-022.EC-1 | Invalid exclusion rejected | — | — | E2E-011 |
-| US-022.EC-2 | Scope widening enters as baseline | UT-051 | — | — |
+| US-022.EC-2 | Scope widening enters as baseline | UT-051, UT-115 | — | — |
 | US-023 | View filters list-only; visible/total | UT-060, UT-061 | — | E2E-005 |
 | US-023.EC-1 | Stale saved repo filter shown greyed | — | — | E2E-005 |
 | US-024 | Persisted filters + hidden banner | — | — | E2E-005 |
@@ -106,7 +107,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-025 | Text search fields, case-insensitive | UT-063 | — | E2E-005 |
 | US-025.EC-1 | Search not persisted | — | — | E2E-005 |
 | US-026 | Snooze options, hidden, return as changed | UT-052, UT-053 | IT-008 | E2E-012 |
-| US-026.EC-1 | Until-change returns on change | UT-054 | — | — |
+| US-026.EC-1 | Until-change returns on change (never on my own comment) | UT-054 | — | — |
 | US-026.EC-2 | Snoozed item merged returns once | UT-055 | — | — |
 | US-026.EC-3 | Expiry during sleep → catch-up | UT-056 | — | — |
 | US-027 | Mute/unmute | UT-057 | IT-008 | E2E-012 |
@@ -118,7 +119,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 | US-030 | gh login, host setting, footer account | UT-090 | IT-014 | E2E-001 |
 | US-030.EC-1 | Host without login → gh_unauthenticated | UT-091 | IT-009 | E2E-006 |
 | US-030.EC-2 | Instances independent | — | IT-025 | — |
-| US-031 | Hybrid timing, ETag free 304 | UT-081, UT-082, UT-097 | IT-003 | E2E-013 |
+| US-031 | Hybrid timing, ETag free 304; only relevant threads trigger early | UT-081, UT-082, UT-097, UT-116 | IT-003, IT-026 | E2E-013 |
 | US-031.EC-1 | notifications unavailable → degraded + warning | UT-083 | IT-015 | — |
 | US-031.EC-2 | Pagination to 200 + truncated | UT-092 | IT-016 | — |
 | US-032 | Low budget, exhausted, secondary backoff | UT-084, UT-085, UT-086 | IT-017 | E2E-007 |
@@ -188,7 +189,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 - **UT-051** (state): `include_drafts` flips to `True` (stored `scopeHash` differs), 2 drafts appear → treated as baseline for those ids (no popups, `changed=False`), and the new `scopeHash` is stored.
 - **UT-052** (happy): `snooze(id, for="4h")` at 18:00 → hidden. At `RADAR_NOW=21:59` still hidden. At 22:00 visible with `changed=True`, `change={"code":"snooze_ended"}`.
 - **UT-053** (boundary): `--until-tomorrow` always means 09:00 local on the next calendar date. At 2026-12-23 23:30 → 2026-12-24 09:00. At 2026-12-24 00:30 → 2026-12-25 09:00.
-- **UT-054** (state): `--until-change` stores the fingerprint. Same fingerprint → hidden. Different → visible, changed, with the summary of the diff.
+- **UT-054** (state): `--until-change` stores the fingerprint. Same fingerprint → hidden. Different → visible, changed, with the summary of the diff. Only my own comment moved → still hidden, the snooze fingerprint advances; a later bot comment ends it with `comment` by the bot.
 - **UT-055** (state): snoozed item merged → visible once with `terminal="MERGED"`.
 - **UT-056** (state): snooze until 22:00, next poll at 07:00 (gap > catch-up) → included in the catch-up summary counts.
 - **UT-057** (happy): `mute(id)` → not in `items`, counted in `counts.muted`, listed in `silenced.muted`. `unmute` → visible again, `changed=False`.
@@ -199,6 +200,11 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 - **UT-101** (boundary): relation `authored` reported in `truncated` → items of that relation absent from the page are not looked up or removed.
 - **UT-102** (state): `rate.mode="low_budget"`, ticks ran every 60 s, the last full run 9 min ago → no catch-up summary (self-imposed wait).
 - **UT-103** (state): catch-up with 2 needs-me + 3 changed and default `notify_changed=False` → `summary.counts={"needs_me":2}`; with all popups disabled → `summary=None`, sound still `needs_me`.
+- **UT-111** (state): review-requested PR, seen; I submit a comment review on github.com (my request removed, relation `reviewed`) → `changed=False`, `change=None`, section `waiting`, transition only `entered_waiting`, sound `None` (defaults); `seenFingerprint`/`seenFacts` equal the current ones; the same data again (all sounds on) → no transitions, no sound.
+- **UT-112** (state): my approval moves `reviewDecision` `REVIEW_REQUIRED` → `APPROVED` and removes my request, `notifyChanged=true`, changed sound on → no `became_changed`, no popup, no sound, `changed=False`.
+- **UT-113** (happy): after my review was absorbed, bob comments → `changed=True`, `change={"code":"comment","login":"bob"}`, `entered_needs_me:new_comment`, sound `needs_me`; checks go `FAILURE` instead → `became_changed` `checks`, sound `changed`. My review plus a checks change in the same poll → not absorbed, summary `checks passing → failing`.
+- **UT-114** (boundary): `own_change_only` — my comment → True; my review + decision move + my request removed → True; team request removed with `team_requested` → True. False for: decision move without my review, my comment + decision move, bob's request removed, an added request, a team removed without `team_requested`, checks moved, someone else's comment, nothing moved, no seen facts, empty login.
+- **UT-115** (state, R1-005): an `acme/legacy` item is excluded (absent from search, never looked up) and closes; the exclusion is removed and a cache tick and an `act` evaluate first → it stays hidden, `inScope=False`, `scopeHash` kept, no events; the next full query looks it up `CLOSED` → baselined: no popups, no sound, no summary, row `changed` / `closed`; the poll after it → no transitions.
 - **UT-108** (happy): one needs-me item with `changed=True` and one changed waiting item → `counts.changed=1` (section), `counts.anyChanged=2`.
 - **UT-040** (happy): `counts` from visible items. 120 needs-me → `counts.needs_me=120` (the QML label caps at `99+`, see E2E-001).
 - **UT-041** (state): needs-me item snoozed → `counts.needs_me` excludes it. `counts.snoozed=1`.
@@ -223,6 +229,7 @@ This is the canonical test contract for Review Radar. It is a companion to `_spe
 ### Poller scheduling and rate limits (Spec: System Architecture › Poller; Business Rules › Polling and limits)
 
 - **UT-081** (happy): `plan_tick(state, now, settings)` — last full 100 s ago, notifications due, 304 → `run_full=False`. 200 with a thread `updated_at` after the last full → `run_full=True`.
+- **UT-116** (happy): `relevant_threads` — state tracks `Acme/API#41`. A `mention` on untracked `compozy/compozy#99` → dropped and `plan_tick` runs no full; `subscribed`, `ci_activity`, `state_change`, `comment`, `team_mention` on it → dropped; `review_requested`, `author`, `assign` → kept and `early=True`; a `mention` on the tracked `acme/api/pulls/41` (or `issues/41`) → kept; `pulls/410`, a thread without subject, `None` → dropped. `team_mention` is kept with `include_team_requests=True`; `assign` is dropped with `include_assigned=False`.
 - **UT-082** (boundary): last full 59 s ago, notifications 200 with new activity → `run_full=False` (60 s minimum gap). At 60 s → `True`.
 - **UT-083** (error): notifications 404 → warning `notifications_unavailable`. Full runs only on `full_interval`.
 - **UT-084** (boundary): `rate.remaining=499` → `rate.mode="low_budget"`, effective full interval `max(180,600)=600` until `resetAt`. At `remaining=500` → normal.
@@ -279,6 +286,7 @@ All of these run `python3 contents/code/radar.py …` as a subprocess with `RADA
 - **IT-022**: start `poll` with fixture `slow` (10 s); after 2 s run `act seen <id>` → `act` returns in under 1 s; when the poll finishes, its snapshot and the state still show the item seen.
 - **IT-023**: fixture `slow` (40 s) → `poll` returns after about 25 s (deadline) with `error.code="offline"` and the cached items.
 - **IT-024**: after a `graphql` poll, run a `cache` tick and `act seen` on another id → for every item, the keys and values of the item objects equal the `graphql` snapshot's, apart from `changed`/`change`/seen-derived reasons.
+- **IT-026**: after a baseline, a poll 60 s later with fixture `scenario_mention_untracked` (notifications 200, one `mention` thread on `compozy/compozy#99`) → `source="cache"`, `notifications="200"`, `nextPollAt` = the next check (18:02), no `activityAt`, a single GraphQL call overall. The same poll with `scenario_activity_tracked` (`subscribed` on tracked `acme/api#41`) or `scenario_request_untracked` (`review_requested` on `acme/new#1`) → `source="graphql"`.
 - **IT-025**: polls for `--instance 1` and `--instance 2` with different `--settings` (one includes team requests) alternate 4 times on the same account → two state files; each instance emits its own transitions once and never repeats one.
 
 ## End-to-End Tests

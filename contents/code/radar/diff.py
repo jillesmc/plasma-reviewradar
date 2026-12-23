@@ -16,7 +16,7 @@ import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 
-from .classify import Item, classify, in_scope, node_in_scope, relations_from_node, severity
+from .classify import FACT_KEYS, Item, classify, in_scope, node_in_scope, relations_from_node, severity
 from .clock import iso, parse_iso
 from .settings import Settings, scope_hash
 
@@ -221,6 +221,51 @@ def describe_change(seen: dict | None, facts: dict, login: str) -> dict:
     return {"code": "updated"}
 
 
+def own_change_only(before: dict | None, facts: dict, login: str, team_requested: bool = False) -> bool:
+    """True when every GitHub fact that differs between `before` and `facts` is explained by my own
+    latest comment or review (Business Rules › Changed › my own actions):
+
+    - `lastComment` / `lastReview` moved and now name me;
+    - `reviewDecision` moved while `lastReview` moved to me (my approval or change request);
+    - `reviewRequests` only lost entries while `lastReview` moved to me: my own user request, or a
+      team request when the item was team-requested (my review fulfils it).
+
+    Anything else (state, checks, mergeable, draft, assignees, an added request, a comment or review
+    by anyone else) is not mine and keeps counting. No seen facts, or nothing moved -> False.
+    """
+    me = (login or "").lower()
+    if not me or not before:
+        return False
+    moved = [k for k in FACT_KEYS if (before.get(k) or "") != (facts.get(k) or "")]
+    if not moved:
+        return False
+
+    def by_me(key):
+        value = facts.get(key) or ""
+        return bool(value) and value.rsplit("@", 1)[0].lower() == me
+
+    my_review = "lastReview" in moved and by_me("lastReview")
+    for key in moved:
+        if key in ("lastComment", "lastReview"):
+            if not by_me(key):
+                return False
+        elif key == "reviewDecision":
+            if not my_review:
+                return False
+        elif key == "reviewRequests":
+            before_set = set(filter(None, (before.get(key) or "").split(",")))
+            after_set = set(filter(None, (facts.get(key) or "").split(",")))
+            if not my_review or after_set - before_set:
+                return False
+            for gone in before_set - after_set:
+                kind, _, who = gone.partition(":")
+                if not (who.lower() == me if kind != "Team" else team_requested):
+                    return False
+        else:
+            return False
+    return True
+
+
 # --------------------------------------------------------------------------
 # snooze
 
@@ -312,10 +357,17 @@ def reconcile(state: dict, login: str, settings: Settings, now: datetime, dnd: b
     the next full query still baselines the ids it fetches for the first time
     after the scope change (e.g. a removed exclusion).
     catch_up=True collapses this poll's transitions into one catch_up summary.
+    A newly-in-scope id whose node the last full query did not refresh (it was out
+    of scope, so absent from search and never looked up) is not baselined by a
+    non-committing evaluation: it stays out of scope until the next full query
+    refreshes its node (lookup) and baselines it there, so a stale OPEN node can
+    never be baselined and then announced as merged/closed (R1-005, invariant 7).
     """
     state = copy.deepcopy(state)
     items = state.setdefault("items", {})
     fresh = baseline_ids(state, settings, baseline)
+    deferred = set() if commit_scope else {i for i in fresh if _stale(items[i], state)}
+    fresh -= deferred
     stamp = iso(now)
     for item_id in fresh:
         items[item_id]["seenAt"] = stamp
@@ -323,10 +375,17 @@ def reconcile(state: dict, login: str, settings: Settings, now: datetime, dnd: b
     seen_at = {i: e.get("seenAt") for i, e in items.items()}
     classified = classify(active, login, settings, seen_at)
     result = diff(state, classified, settings, now, dnd, login=login, baseline_ids=fresh,
-                  baseline=baseline, emit=emit, catch_up=catch_up)
+                  baseline=baseline, emit=emit, catch_up=catch_up, deferred_ids=deferred)
     if commit_scope:
         result.state["scopeHash"] = scope_hash(settings)
     return result
+
+
+def _stale(entry: dict, state: dict) -> bool:
+    """The entry's node predates the last successful full query (absent from it, not looked up)."""
+    present = parse_iso(entry.get("lastPresentAt"))
+    last_ok = parse_iso((state.get("full") or {}).get("lastSuccessAt"))
+    return present is not None and last_ok is not None and present < last_ok
 
 
 def _holding_keys(item: Item, changed: bool, terminal: str | None) -> list[str]:
@@ -367,7 +426,8 @@ def _view(item: Item, section: str, changed: bool, change: dict | None, terminal
 
 def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: bool, *,
          login: str = "", baseline_ids: set | frozenset = frozenset(), baseline: bool = False,
-         emit: bool = True, catch_up: bool = False) -> DiffResult:
+         emit: bool = True, catch_up: bool = False,
+         deferred_ids: set | frozenset = frozenset()) -> DiffResult:
     state = copy.deepcopy(prev)
     entries = state.setdefault("items", {})
     stamp = iso(now)
@@ -386,6 +446,13 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             entry["seenFacts"] = dict(item.facts)
             entry["seenAt"] = entry.get("seenAt") or stamp
             entry["pendingChange"] = None
+
+        team = "team_requested" in set(entry.get("relations") or []) | set(item.relations)
+        snooze = entry.get("snooze") or {}
+        if (not terminal and snooze.get("untilChange") and snooze["untilChange"] != item.fingerprint
+                and own_change_only(snooze.get("facts"), item.facts, login, team)):
+            # my own comment/review never ends an until-change snooze: measure from it instead
+            entry["snooze"] = {**snooze, "untilChange": item.fingerprint, "facts": dict(item.facts)}
 
         snoozed, until, ended = snooze_status(entry, item.fingerprint, item.facts, now, login)
         if terminal:  # a merged or closed item returns once, snoozed or not (US-026.EC-2)
@@ -406,6 +473,12 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
             changed, change = True, dict(entry["pendingChange"])
         elif entry.get("seenFingerprint") is None:
             changed, change = True, {"code": "new"}
+        elif own_change_only(entry.get("seenFacts"), item.facts, login, team):
+            # Only my own comment/review moved since the last seen: an implicit seen. Advance the
+            # seen facts silently, so later changes by others are measured from here.
+            entry["seenFingerprint"] = item.fingerprint
+            entry["seenFacts"] = dict(item.facts)
+            changed, change = False, None
         elif entry["seenFingerprint"] != item.fingerprint:
             changed, change = True, describe_change(entry.get("seenFacts"), item.facts, login)
         else:
@@ -420,7 +493,7 @@ def diff(prev: dict, items: list[Item], settings: Settings, now: datetime, dnd: 
         else:
             section = "waiting"
 
-        scoped = in_scope(item, settings)
+        scoped = in_scope(item, settings) and item.id not in deferred_ids
         muted = bool(entry.get("muted"))
         brief = {"id": item.id, "repo": item.repo, "number": item.number, "title": item.title}
         if not scoped:

@@ -152,7 +152,7 @@ def _error_without_login(host: str, instance: str, settings: Settings, err: gh.G
         with store.locked():
             state = store.load(now)
             seq = _next_seq(state, host, instance, store)
-            result = reconcile(state, login, settings, now, dnd_on, emit=False)
+            result = reconcile(state, login, settings, now, dnd_on, emit=False, commit_scope=False)
             if not dry_run and store.existed:
                 state["seq"] = seq
                 state["lastTickAt"] = clock.iso(now)
@@ -268,6 +268,8 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
     try:
         if plan.check_notifications:
             notif, label = _check_notifications(host, phase1, deadline)
+            if isinstance(notif, tuple) and notif[0] == 200:  # only threads that can affect what we track
+                notif = (notif[0], notif[1], schedule.relevant_threads(notif[2], phase1, settings), notif[3])
         early = isinstance(notif, tuple) and notif[0] == 200 and schedule.early_trigger(phase1, now, notif[2])
         if plan.run_full or early:
             attempted_full = True
@@ -283,7 +285,7 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
         error = None
         if failure is not None:
             _record_failure(fresh, now, failure, attempted_full, settings)
-            result = reconcile(fresh, login, settings, now, dnd_on, emit=False)
+            result = reconcile(fresh, login, settings, now, dnd_on, emit=False, commit_scope=False)
             saved = fresh  # error ticks never mark transitions notified
             if failure.code in SELF_IMPOSED_WAITS:
                 schedule.record_tick_end(saved, now, settings)
