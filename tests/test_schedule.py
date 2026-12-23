@@ -1,0 +1,190 @@
+"""Poller scheduling and rate-limit unit tests (pure, no I/O).
+
+Spec: System Architecture › Poller; Business Rules › Polling and limits; ADR-001;
+Safety Invariant 8; US-031, US-032, US-035.EC-1.
+"""
+
+import unittest
+from datetime import timedelta
+
+import helpers  # noqa: F401  (puts contents/code on sys.path)
+
+from radar import schedule
+from radar.clock import iso, parse_iso
+from radar.schedule import next_poll_at, plan_tick, rate_mode
+from radar.settings import Settings, parse_settings
+from radar.state import empty_state
+
+NOW = parse_iso("2026-12-23T18:00:00Z")
+S = Settings()
+
+
+def ago(seconds):
+    return iso(NOW - timedelta(seconds=seconds))
+
+
+def later(seconds):
+    return NOW + timedelta(seconds=seconds)
+
+
+def state(last_full=100, checked=60, **rate):
+    """A state whose last full run succeeded `last_full` s ago and whose
+    notifications were checked `checked` s ago."""
+    out = empty_state("github.com", "octocat", "t")
+    out["full"]["lastRunAt"] = out["full"]["lastSuccessAt"] = ago(last_full) if last_full is not None else None
+    out["notifications"].update({"etag": 'W/"abc"', "lastCheckedAt": ago(checked) if checked is not None else None})
+    out["rate"].update({"remaining": 4876, "limit": 5000, "resetAt": "2026-12-23T18:40:00Z", "lastCost": 21})
+    out["rate"].update(rate)
+    return out
+
+
+def thread(seconds_ago):
+    return {"id": "1", "updated_at": ago(seconds_ago)}
+
+
+class HybridTiming(unittest.TestCase):
+    def test_ut081_notifications_decide_early_full(self):
+        """UT-081: last full 100 s ago, notifications due: 304 -> no full; 200 with newer thread -> full."""
+        st = state(last_full=100, checked=60)
+        plan = plan_tick(st, NOW, S)
+        self.assertEqual((plan.check_notifications, plan.run_full, plan.mode), (True, False, "normal"))
+        self.assertFalse(plan_tick(st, NOW, S, notif=(304, [])).run_full)
+        early = plan_tick(st, NOW, S, notif=(200, [thread(30)]))
+        self.assertEqual((early.run_full, early.early), (True, True))
+        # a 200 whose threads predate the last full run is no activity
+        self.assertFalse(plan_tick(st, NOW, S, notif=(200, [thread(150)])).run_full)
+
+    def test_ut082_sixty_second_gap(self):
+        """UT-082: activity 59 s after the last full -> no full; at 60 s -> full."""
+        self.assertFalse(plan_tick(state(last_full=59), NOW, S, notif=(200, [thread(10)])).run_full)
+        self.assertTrue(plan_tick(state(last_full=60), NOW, S, notif=(200, [thread(10)])).run_full)
+        # activity seen inside the gap is remembered and triggers the full query once the gap has passed
+        st = state(last_full=59)
+        schedule.record_notifications(st, NOW, 200, 'W/"def"', [thread(10)], 60)
+        self.assertEqual(next_poll_at(st, NOW, S), iso(later(1)))
+        self.assertTrue(plan_tick(st, later(1), S).run_full)
+
+    def test_ut083_notifications_unavailable_degrades(self):
+        """UT-083: notifications unavailable -> no fast checks; the full query runs only on fullInterval."""
+        st = state(last_full=100, checked=60)
+        schedule.record_notifications_unavailable(st, NOW)
+        plan = plan_tick(st, later(60), S)
+        self.assertEqual((plan.check_notifications, plan.run_full), (False, False))
+        self.assertEqual(next_poll_at(st, later(60), S), ago(100 - 180))  # last full + 180 s
+        due = plan_tick(st, later(80), S)  # 180 s after the last full
+        self.assertEqual((due.run_full, due.check_notifications), (True, True))  # re-probe alongside the full query
+
+    def test_notifications_interval_cadence(self):
+        """The check runs every notificationsInterval; nextPollAt is the earlier of check and full."""
+        st = state(last_full=100, checked=30)
+        self.assertFalse(plan_tick(st, NOW, S).check_notifications)
+        self.assertEqual(next_poll_at(st, NOW, S), iso(later(30)))
+        self.assertEqual(next_poll_at(state(last_full=170, checked=0), NOW, S), iso(later(10)))
+
+
+class RateModes(unittest.TestCase):
+    def test_ut084_low_budget(self):
+        """UT-084: remaining 499 -> low_budget, interval max(180, 600) until resetAt; 500 -> normal."""
+        st = state(last_full=300, remaining=499)
+        plan = plan_tick(st, NOW, S)
+        self.assertEqual((rate_mode(st, NOW), plan.full_interval, plan.run_full), ("low_budget", 600, False))
+        self.assertFalse(plan.check_notifications)  # no fast checks or early triggers while slowed down
+        self.assertFalse(plan_tick(st, NOW, S, notif=(200, [thread(5)])).run_full)
+        self.assertTrue(plan_tick(state(last_full=600, remaining=499), NOW, S).run_full)
+        self.assertEqual(next_poll_at(state(last_full=0, remaining=499), NOW, S), iso(later(600)))
+        normal = state(last_full=300, remaining=500)
+        self.assertEqual((rate_mode(normal, NOW), plan_tick(normal, NOW, S).full_interval), ("normal", 180))
+        past_reset = state(last_full=300, remaining=499, resetAt=ago(1))
+        self.assertEqual((rate_mode(past_reset, NOW), plan_tick(past_reset, NOW, S).run_full), ("normal", True))
+
+    def test_ut085_exhausted_blocks_graphql_even_forced(self):
+        """UT-085: remaining 0 and now < resetAt -> no GraphQL, even forced; rate_limited until resetAt."""
+        st = state(last_full=3000, remaining=0)
+        plan = plan_tick(st, NOW, S, force=True)
+        self.assertEqual((plan.mode, plan.blocked, plan.run_full, plan.check_notifications, plan.manual),
+                         ("exhausted", "rate_limited", False, False, False))
+        self.assertEqual(iso(plan.retry_at), "2026-12-23T18:40:00Z")
+        self.assertEqual(next_poll_at(st, NOW, S), "2026-12-23T18:40:00Z")
+        at_reset = plan_tick(st, parse_iso("2026-12-23T18:40:00Z"), S)
+        self.assertEqual((at_reset.blocked, at_reset.run_full), (None, True))
+
+    def test_rate_limited_error_recording(self):
+        """A rate_limited error stores remaining 0 and GitHub's reset; without one, a short retry window."""
+        st = state()
+        schedule.record_rate_limited(st, NOW, "2026-12-23T18:30:00Z")
+        self.assertEqual((st["rate"]["remaining"], st["rate"]["resetAt"]), (0, "2026-12-23T18:30:00Z"))
+        unknown = state(resetAt=ago(10))
+        schedule.record_rate_limited(unknown, NOW, None)
+        self.assertEqual(unknown["rate"]["resetAt"], iso(later(schedule.UNKNOWN_RESET_S)))
+
+    def test_ut086_secondary_backoff(self):
+        """UT-086: Retry-After 120 -> backoffUntil now+120, override 360; again 720; capped 1800; success restores."""
+        st = state(last_full=0)
+        schedule.record_secondary(st, NOW, 120, S)
+        self.assertEqual((st["full"]["backoffUntil"], st["full"]["intervalOverride"]), (iso(later(120)), 360))
+        self.assertEqual(rate_mode(st, NOW), "secondary_backoff")
+        blocked = plan_tick(st, later(60), S, force=True)
+        self.assertEqual((blocked.blocked, blocked.retry_at, blocked.manual), ("secondary_rate_limit", later(120), False))
+        self.assertEqual(next_poll_at(st, NOW, S), iso(later(120)))
+        schedule.record_secondary(st, NOW, 120, S)
+        self.assertEqual(st["full"]["intervalOverride"], 720)
+        for _ in range(3):
+            schedule.record_secondary(st, NOW, 120, S)
+        self.assertEqual(st["full"]["intervalOverride"], 1800)
+        # Retry-After passed: the query is retried, without fast checks
+        retry = plan_tick(st, later(120), S)
+        self.assertEqual((retry.blocked, retry.run_full, retry.check_notifications), (None, True, False))
+        schedule.record_full_success(st, later(120))
+        self.assertEqual((st["full"]["backoffUntil"], st["full"]["intervalOverride"]), (None, 1800))
+        self.assertFalse(plan_tick(st, later(120 + 900), S).run_full)  # doubled interval in force
+        self.assertTrue(plan_tick(st, later(120 + 1800), S).run_full)
+        schedule.record_full_success(st, later(120 + 1800))  # one success at the doubled interval restores it
+        self.assertEqual((st["full"]["intervalOverride"], rate_mode(st, later(1921))), (None, "normal"))
+
+    def test_secondary_without_retry_after(self):
+        """A secondary limit without Retry-After waits the default 60 s."""
+        st = state()
+        schedule.record_secondary(st, NOW, None, S)
+        self.assertEqual(st["full"]["backoffUntil"], iso(later(schedule.DEFAULT_RETRY_AFTER_S)))
+
+
+class SettingsAndManual(unittest.TestCase):
+    def test_ut087_clamping_and_poll_interval(self):
+        """UT-087: fullInterval 30 / notificationsInterval 5 -> 120 / 60; notifications interval honors X-Poll-Interval."""
+        clamped = parse_settings({"fullInterval": 30, "notificationsInterval": 5})
+        self.assertEqual((clamped.full_interval, clamped.notifications_interval), (120, 60))
+        high = parse_settings({"fullInterval": 99999, "notificationsInterval": 99999})
+        self.assertEqual((high.full_interval, high.notifications_interval), (3600, 600))
+        st = state(checked=60)
+        st["notifications"]["pollInterval"] = 120
+        self.assertEqual(schedule.notifications_interval(st, S), 120)
+        self.assertFalse(plan_tick(st, NOW, S).check_notifications)
+        self.assertEqual(schedule.notifications_interval(st, parse_settings({"notificationsInterval": 300})), 300)
+
+    def test_manual_refresh_minimum(self):
+        """--force skips the interval wait, but at most once per 10 s (full.lastManualAt)."""
+        st = state(last_full=30, checked=30)
+        self.assertFalse(plan_tick(st, NOW, S).run_full)
+        forced = plan_tick(st, NOW, S, force=True)
+        self.assertEqual((forced.run_full, forced.manual), (True, True))
+        st["full"]["lastManualAt"] = ago(9)
+        self.assertEqual((plan_tick(st, NOW, S, force=True).run_full), False)
+        st["full"]["lastManualAt"] = ago(10)
+        self.assertTrue(plan_tick(st, NOW, S, force=True).run_full)
+
+    def test_failed_full_retried_after_gap(self):
+        """An offline/api failure is retried on the next tick after the 60 s gap, not after fullInterval."""
+        st = state(last_full=600)
+        schedule.record_full_attempt(st, NOW)
+        self.assertFalse(plan_tick(st, later(30), S).run_full)
+        self.assertTrue(plan_tick(st, later(60), S).run_full)
+        self.assertEqual(next_poll_at(st, NOW, S), iso(later(60)))
+
+    def test_first_tick(self):
+        """No state yet: notifications check and full query both run."""
+        plan = plan_tick(state(last_full=None, checked=None), NOW, S)
+        self.assertEqual((plan.check_notifications, plan.run_full), (True, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

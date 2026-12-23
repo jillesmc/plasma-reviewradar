@@ -12,7 +12,7 @@ Scenario file format (read by tests/fake_gh.py):
   issueCount -- optional alias -> total count (truncation)
   nodes      -- id -> raw GraphQL node
   lookup     -- optional id -> raw node | null, overriding nodes for node lookups
-  notifications -- {etag, threads} served by GET /notifications
+  notifications -- {etag, threads, status?} served by GET /notifications (status 403/404 = unavailable)
 """
 
 import copy
@@ -176,6 +176,17 @@ def build():
     out["scenario_260_authored"] = scenario(authored, {"authored": list(authored), "direct": [], "team": [],
                                                        "reviewed": [], "issues": [], "assigned": []})
     out["scenario_empty"] = scenario({}, {k: [] for k in MIXED_SEARCH})
+
+    # poller and rate limits (S3)
+    out["scenario_low_budget"] = scenario(MIXED_NODES, MIXED_SEARCH, rateLimit={**RATE, "remaining": 420})
+    out["scenario_notif_404"] = scenario(MIXED_NODES, MIXED_SEARCH, notifications={"status": 404})
+    activity = {"etag": 'W/"def"', "threads": [
+        {"id": "9001", "reason": "review_requested", "unread": True, "updated_at": T + "18:00:30Z",
+         "subject": {"title": "Refactor auth middleware", "type": "PullRequest",
+                     "url": "https://api.github.com/repos/acme/api/pulls/38"},
+         "repository": {"full_name": "acme/api"}},
+    ]}
+    out["scenario_activity"] = scenario(re_nodes, re_search, notifications=activity)
     return out
 
 

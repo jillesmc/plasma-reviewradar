@@ -15,35 +15,16 @@ import copy
 import json
 import sys
 import time
-from dataclasses import dataclass
 
-from . import SCHEMA, clock, dnd, gh
+from . import SCHEMA, clock, dnd, gh, schedule
 from .classify import normalize
 from .diff import DiffResult, Fetched, absent_ids, apply_seen, empty_events, merge_poll, reconcile
+from .schedule import TickPlan, plan_tick  # noqa: F401  (scheduling lives in schedule.py)
 from .settings import Settings
 from .state import StateStore, empty_state, read_pointer, write_pointer
 
-
-@dataclass(frozen=True)
-class TickPlan:
-    run_full: bool
-    notifications: str = "skip"  # S3 adds the /notifications check
-
-
-def plan_tick(state: dict, now, settings: Settings, force: bool = False) -> TickPlan:
-    """Minimal full-interval gate (S1). S3 extends it with notifications, the
-    early trigger, the 60 s gap, rate-limit modes and the manual minimum."""
-    since = clock.seconds_since(state.get("full", {}).get("lastRunAt"), now)
-    run_full = force or since is None or since >= settings.full_interval
-    return TickPlan(run_full=run_full)
-
-
-def next_poll_at(state: dict, now, settings: Settings) -> str:
-    last = clock.parse_iso(state.get("full", {}).get("lastRunAt"))
-    due = clock.plus(last, settings.full_interval) if last else now
-    if due <= now:
-        due = clock.plus(now, settings.notifications_interval)
-    return clock.iso(due)
+# notifications errors that never block the planned full query (REST trouble only)
+SOFT_NOTIFICATION_ERRORS = ("api_error", "rate_limited")
 
 
 def _next_seq(state: dict, host: str, instance: str, store: StateStore) -> int:
@@ -51,10 +32,19 @@ def _next_seq(state: dict, host: str, instance: str, store: StateStore) -> int:
     return max(int(state.get("seq") or 0), int(pointer.get("seq") or 0)) + 1
 
 
-def _rate_view(state: dict) -> dict:
+def _rate_view(state: dict, now) -> dict:
     rate = state.get("rate") or {}
     return {"remaining": rate.get("remaining"), "limit": rate.get("limit"), "resetAt": rate.get("resetAt"),
-            "lastCost": rate.get("lastCost"), "mode": "normal"}
+            "lastCost": rate.get("lastCost"), "mode": schedule.rate_mode(state, now)}
+
+
+def _unavailable(state: dict) -> bool:
+    return bool((state.get("notifications") or {}).get("unavailable"))
+
+
+def _notif_label(state: dict, checked: str | None = None) -> str:
+    """`notifications` snapshot field: this tick's check, else the known degraded state."""
+    return checked or ("unavailable" if _unavailable(state) else "skip")
 
 
 def build_snapshot(*, seq: int, host: str, login: str | None, instance: str, state: dict, result: DiffResult | None,
@@ -63,6 +53,7 @@ def build_snapshot(*, seq: int, host: str, login: str | None, instance: str, sta
                    fetched_at: str | None = None) -> dict:
     counts = (result.counts if result else
               {"needs_me": 0, "changed": 0, "anyChanged": 0, "waiting": 0, "snoozed": 0, "muted": 0, "out_of_scope": 0})
+    warnings = list(warnings) + (["notifications_unavailable"] if _unavailable(state) else [])
     return {
         "schema": SCHEMA,
         "seq": seq,
@@ -73,8 +64,8 @@ def build_snapshot(*, seq: int, host: str, login: str | None, instance: str, sta
         "fetchedAt": fetched_at or state.get("full", {}).get("lastSuccessAt"),
         "source": source,
         "notifications": notifications,
-        "nextPollAt": (error or {}).get("retryAt") or next_poll_at(state, now, settings),
-        "rate": _rate_view(state),
+        "nextPollAt": schedule.next_poll_at(state, now, settings),
+        "rate": _rate_view(state, now),
         "dnd": dnd_on,
         "counts": counts,
         "truncated": list(state.get("truncated") or []),
@@ -86,13 +77,18 @@ def build_snapshot(*, seq: int, host: str, login: str | None, instance: str, sta
     }
 
 
-def _error(err: gh.GhError, state: dict, now, settings: Settings) -> dict:
-    return {
-        "code": err.code,
-        "cachedAt": state.get("full", {}).get("lastSuccessAt"),
-        "retryAt": clock.iso(clock.plus(now, err.retry_after or settings.notifications_interval)),
-        "detail": err.detail,
-    }
+def _error(code: str, detail: str, state: dict, retry_at: str | None) -> dict:
+    return {"code": code, "cachedAt": state.get("full", {}).get("lastSuccessAt"), "retryAt": retry_at,
+            "detail": detail}
+
+
+def _retry_at(code: str, state: dict, now, settings: Settings) -> str | None:
+    """When GitHub lets us try again: Retry-After, the rate reset, else the next tick."""
+    if code == "secondary_rate_limit" and state.get("full", {}).get("backoffUntil"):
+        return state["full"]["backoffUntil"]
+    if code == "rate_limited" and state.get("rate", {}).get("resetAt"):
+        return state["rate"]["resetAt"]
+    return schedule.next_poll_at(state, now, settings)
 
 
 def _log(**fields) -> None:
@@ -131,9 +127,7 @@ def fetch(host: str, login: str, settings: Settings, state: dict, deadline: gh.D
     if missing:
         found, lookup_rate = gh.nodes(host, missing, login, deadline)
         lookups = {i: (normalize(n) if n else None) for i, n in found.items()}
-        if lookup_rate:
-            cost = (rate or {}).get("lastCost") or 0
-            rate = {**lookup_rate, "lastCost": cost + (lookup_rate.get("lastCost") or 0)}
+        rate = gh.add_cost(rate, lookup_rate)
     return Fetched(nodes=nodes, lookups=lookups, truncated=cut, rate=rate)
 
 
@@ -168,7 +162,40 @@ def _error_without_login(host: str, instance: str, settings: Settings, err: gh.G
             write_pointer(host, instance, None, seq)
     return build_snapshot(seq=seq, host=host, login=login, instance=instance, state=state, result=result, now=now,
                           settings=settings, source="cache", notifications="skip", dnd_on=dnd_on,
-                          warnings=warnings, error=_error(err, state, now, settings))
+                          warnings=warnings,
+                          error=_error(err.code, err.detail, state, _retry_at(err.code, state, now, settings)))
+
+
+def _check_notifications(host: str, state: dict, deadline: gh.Deadline):
+    """Run the /notifications check. Returns (result, label); result is the
+    notifications_since tuple, "unavailable", or None for a soft failure."""
+    try:
+        result = gh.notifications_since(host, (state.get("notifications") or {}).get("etag"), deadline)
+    except gh.GhError as err:
+        if err.code == "notifications_unavailable":
+            return "unavailable", "unavailable"
+        if err.code in SOFT_NOTIFICATION_ERRORS:
+            print(f"notifications check failed: {err}", file=sys.stderr)
+            return None, None
+        raise
+    return result, str(result[0])
+
+
+def _record_notifications(state: dict, now, result) -> None:
+    if result == "unavailable":
+        schedule.record_notifications_unavailable(state, now)
+    elif result is not None:
+        status, etag, threads, poll_interval = result
+        schedule.record_notifications(state, now, status, etag, threads, poll_interval)
+
+
+def _record_failure(state: dict, now, err: gh.GhError, attempted_full: bool, settings: Settings) -> None:
+    if attempted_full:
+        schedule.record_full_attempt(state, now)
+    if err.code == "secondary_rate_limit":
+        schedule.record_secondary(state, now, err.retry_after, settings)
+    elif err.code == "rate_limited":
+        schedule.record_rate_limited(state, now, err.reset_at)
 
 
 def poll(host: str, instance: str, settings: Settings, *, force: bool = False, dry_run: bool = False) -> dict:
@@ -176,35 +203,45 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
     now = clock.now()
     dnd_on = dnd.inhibited()
     deadline = gh.Deadline()
+
+    def elapsed() -> int:
+        return int((time.monotonic() - started) * 1000)
+
     try:
         login = gh.active_login(host, deadline)
     except gh.GhError as err:
         snap = _error_without_login(host, instance, settings, err, now, dnd_on, dry_run)
         _log(source="cache", notif="skip", cost=None, remaining=None, items=len(snap["items"]), transitions=0,
-             ms=int((time.monotonic() - started) * 1000), error=err.code)
+             ms=elapsed(), error=err.code)
         return snap
 
     store = StateStore(host, login, instance, readonly=dry_run)
+    common = {"host": host, "login": login, "instance": instance, "now": now, "settings": settings, "dnd_on": dnd_on}
 
-    # phase 1 -- lock held, no network
+    # phase 1 -- lock held, no network: seq, plan, record the tick attempt
     with store.locked():
         state = store.load(now)
         seq = _next_seq(state, host, instance, store)
         state["seq"] = seq
         state["lastTickAt"] = clock.iso(now)
         plan = plan_tick(state, now, settings, force)
-        if not plan.run_full:
-            result = reconcile(state, login, settings, now, dnd_on, emit=not dry_run)
+        if plan.manual:
+            state["full"]["lastManualAt"] = clock.iso(now)
+        idle = plan.blocked is None and not (plan.check_notifications or plan.run_full)
+        if plan.blocked or idle:
+            # blocked: no GitHub call inside an exhausted window or a secondary-limit wait (invariant 8)
+            result = reconcile(state, login, settings, now, dnd_on, emit=idle and not dry_run)
+            saved = result.state if idle else state
             if not dry_run:
-                store.save(result.state)
+                store.save(saved)
                 write_pointer(host, instance, login, seq, store.dir)
-            snap = build_snapshot(seq=seq, host=host, login=login, instance=instance, state=result.state,
-                                  result=result, now=now, settings=settings, source="cache",
-                                  notifications=plan.notifications, dnd_on=dnd_on, events=result.events,
-                                  warnings=store.warnings)
-            _log(source="cache", notif=plan.notifications, cost=0, remaining=state["rate"].get("remaining"),
-                 items=len(snap["items"]), transitions=len(result.transitions),
-                 ms=int((time.monotonic() - started) * 1000))
+            error = None if idle else _error(plan.blocked, "", saved, clock.iso(plan.retry_at))
+            snap = build_snapshot(seq=seq, state=saved, result=result, source="cache",
+                                  notifications=_notif_label(saved), events=result.events if idle else None,
+                                  warnings=store.warnings, error=error, **common)
+            _log(source="cache", notif=snap["notifications"], cost=0, remaining=saved["rate"].get("remaining"),
+                 items=len(snap["items"]), transitions=len(result.transitions) if idle else 0, ms=elapsed(),
+                 **({"error": plan.blocked} if plan.blocked else {}))
             return snap
         if not dry_run:
             store.save(state)
@@ -212,43 +249,55 @@ def poll(host: str, instance: str, settings: Settings, *, force: bool = False, d
     phase1 = state
     warnings = list(store.warnings)
 
-    # phase 2 -- no lock
+    # phase 2 -- no lock: notifications check, then the full query when due (one shared deadline)
+    notif, label, fetched, failure, attempted_full = None, None, None, None, False
     try:
-        fetched = fetch(host, login, settings, phase1, deadline)
+        if plan.check_notifications:
+            notif, label = _check_notifications(host, phase1, deadline)
+        early = isinstance(notif, tuple) and notif[0] == 200 and schedule.early_trigger(phase1, now, notif[2])
+        if plan.run_full or early:
+            attempted_full = True
+            fetched = fetch(host, login, settings, phase1, deadline)
     except gh.GhError as err:
-        with store.locked():
-            fresh = copy.deepcopy(phase1) if dry_run else store.load(now)
-            result = reconcile(fresh, login, settings, now, dnd_on, emit=False)
-        snap = build_snapshot(seq=seq, host=host, login=login, instance=instance, state=fresh, result=result,
-                              now=now, settings=settings, source="cache", notifications=plan.notifications,
-                              dnd_on=dnd_on, warnings=warnings + store.warnings,
-                              error=_error(err, fresh, now, settings))
-        _log(source="cache", notif=plan.notifications, cost=None, remaining=None, items=len(snap["items"]),
-             transitions=0, ms=int((time.monotonic() - started) * 1000), error=err.code)
-        return snap
+        failure = err
 
-    # phase 3 -- lock held, merge GitHub-derived fields into the state just read
+    # phase 3 -- lock held: re-read, merge only GitHub-derived fields, classify, diff, write
     with store.locked():
         fresh = copy.deepcopy(phase1) if dry_run else store.load(now)
         warnings += store.warnings
-        baseline = fresh.get("full", {}).get("lastSuccessAt") is None
-        merged = merge_poll(fresh, fetched, login, now)
-        merged["full"]["lastRunAt"] = clock.iso(now)
-        merged["full"]["lastSuccessAt"] = clock.iso(now)
-        merged["truncated"] = fetched.truncated
-        seq = _next_seq(merged, host, instance, store)
-        merged["seq"] = seq
-        result = reconcile(merged, login, settings, now, dnd_on, baseline=baseline, emit=not dry_run)
+        _record_notifications(fresh, now, notif)
+        error = None
+        if failure is not None:
+            _record_failure(fresh, now, failure, attempted_full, settings)
+            result = reconcile(fresh, login, settings, now, dnd_on, emit=False)
+            saved = fresh  # error ticks never mark transitions notified
+            error = _error(failure.code, failure.detail, saved, _retry_at(failure.code, saved, now, settings))
+        elif fetched is None:  # notifications only: 304, or 200 without activity after the last full run
+            result = reconcile(fresh, login, settings, now, dnd_on, emit=not dry_run)
+            saved = result.state
+        else:
+            baseline = fresh.get("full", {}).get("lastSuccessAt") is None
+            merged = merge_poll(fresh, fetched, login, now)
+            schedule.record_full_success(merged, now)
+            merged["truncated"] = fetched.truncated
+            result = reconcile(merged, login, settings, now, dnd_on, baseline=baseline, emit=not dry_run)
+            saved = result.state
+        seq = _next_seq(saved, host, instance, store)
+        saved["seq"] = seq
         if not dry_run:
-            store.save(result.state)
+            store.save(saved)
             write_pointer(host, instance, login, seq, store.dir)
 
-    snap = build_snapshot(seq=seq, host=host, login=login, instance=instance, state=result.state, result=result,
-                          now=now, settings=settings, source="graphql", notifications=plan.notifications,
-                          dnd_on=dnd_on, events=result.events, warnings=warnings, fetched_at=clock.iso(now))
-    rate = result.state.get("rate") or {}
-    _log(source="graphql", notif=plan.notifications, cost=rate.get("lastCost"), remaining=rate.get("remaining"),
-         items=len(snap["items"]), transitions=len(result.transitions), ms=int((time.monotonic() - started) * 1000))
+    source = "graphql" if fetched is not None and failure is None else "cache"
+    snap = build_snapshot(seq=seq, state=saved, result=result, source=source,
+                          notifications=_notif_label(saved, label), events=None if error else result.events,
+                          warnings=warnings, error=error, fetched_at=clock.iso(now) if source == "graphql" else None,
+                          **common)
+    rate = saved.get("rate") or {}
+    _log(source=source, notif=snap["notifications"], cost=rate.get("lastCost") if source == "graphql" else 0,
+         remaining=rate.get("remaining"), items=len(snap["items"]),
+         transitions=0 if error else len(result.transitions), ms=elapsed(),
+         **({"error": failure.code} if failure else {}))
     return snap
 
 

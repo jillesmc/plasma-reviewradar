@@ -10,12 +10,14 @@ import json
 import os
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 CALL_TIMEOUT_S = 20.0
 POLL_DEADLINE_S = 25.0
 QUERY_FILE = Path(__file__).with_name("query.graphql")
 LOOKUP_BATCH = 50
+PAGE_CAP = 200  # nodes per alias (pages of `first: 50`); beyond it the relation is truncated
 
 ALIAS_RELATION = {
     "authored": "authored",
@@ -42,11 +44,12 @@ UNAUTH_MARKERS = ("not logged", "gh auth login", "bad credentials", "requires au
 
 
 class GhError(Exception):
-    def __init__(self, code: str, detail: str = "", retry_after: int | None = None):
+    def __init__(self, code: str, detail: str = "", retry_after: int | None = None, reset_at: str | None = None):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
         self.retry_after = retry_after
+        self.reset_at = reset_at  # ISO time from X-RateLimit-Reset, when GitHub sent it
 
 
 class Deadline:
@@ -122,6 +125,13 @@ def _message(body: str) -> str:
     return ""
 
 
+def _reset_at(headers: dict) -> str | None:
+    value = (headers.get("x-ratelimit-reset") or "").strip()
+    if not value.isdigit():
+        return None
+    return datetime.fromtimestamp(int(value), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def map_error(status: int | None, headers: dict, message: str, stderr: str) -> GhError:
     """Map an HTTP status, headers and messages to a GhError.
 
@@ -136,7 +146,7 @@ def map_error(status: int | None, headers: dict, message: str, stderr: str) -> G
     if status == 401 or any(marker in text for marker in UNAUTH_MARKERS):
         return GhError("gh_unauthenticated", detail)
     if "rate limit exceeded" in text or (status in (403, 429) and headers.get("x-ratelimit-remaining") == "0"):
-        return GhError("rate_limited", detail)
+        return GhError("rate_limited", detail, reset_at=_reset_at(headers))
     if status is None and any(marker in text for marker in OFFLINE_MARKERS):
         return GhError("offline", detail)
     return GhError("api_error", detail)
@@ -179,7 +189,7 @@ def _graphql(host: str, operation: str, fields: list[tuple[str, str]], deadline:
         first = errors[0] or {}
         message = str(first.get("message") or "GraphQL error")
         if first.get("type") == "RATE_LIMITED":
-            raise GhError("rate_limited", message)
+            raise GhError("rate_limited", message, reset_at=_reset_at(headers))
         raise map_error(status, headers, message, "")
     return payload.get("data") or {}
 
@@ -192,12 +202,36 @@ def _rate(data: dict) -> dict | None:
             "lastCost": rate.get("cost")}
 
 
-def search_all(host: str, queries: dict[str, str], deadline: Deadline | None = None) -> tuple[dict, dict | None]:
-    """One request with the aliased searches. Returns (alias -> page, rate)."""
+def add_cost(rate: dict | None, more: dict | None) -> dict | None:
+    """The latest budget reading, with the costs of every request summed."""
+    if not more:
+        return rate
+    cost = ((rate or {}).get("lastCost") or 0) + (more.get("lastCost") or 0)
+    return {**more, "lastCost": cost}
+
+
+def search_all(host: str, queries: dict[str, str], deadline: Deadline | None = None,
+               cap: int = PAGE_CAP) -> tuple[dict, dict | None]:
+    """One request with the aliased searches, then `after:` pages per alias up to cap nodes.
+
+    Returns (alias -> {"issueCount", "nodes", "pageInfo"}, rate with summed lastCost).
+    """
     fields = [(alias, queries[alias]) for alias in BASE_QUERIES]
     data = _graphql(host, "Search", fields, deadline)
-    raw = {alias: data.get(alias) or {"issueCount": 0, "nodes": []} for alias in BASE_QUERIES}
-    return raw, _rate(data)
+    rate = _rate(data)
+    raw = {}
+    for alias in BASE_QUERIES:
+        page = data.get(alias) or {"issueCount": 0, "nodes": []}
+        found = list(page.get("nodes") or [])
+        info = page.get("pageInfo") or {}
+        while info.get("hasNextPage") and info.get("endCursor") and len(found) < cap:
+            more = _graphql(host, "Page", [("q", queries[alias]), ("after", str(info["endCursor"]))], deadline)
+            rate = add_cost(rate, _rate(more))
+            next_page = more.get("page") or {}
+            found += next_page.get("nodes") or []
+            info = next_page.get("pageInfo") or {}
+        raw[alias] = {"issueCount": page.get("issueCount") or 0, "nodes": found[:cap], "pageInfo": info}
+    return raw, rate
 
 
 def nodes(host: str, ids: list[str], login: str, deadline: Deadline | None = None) -> tuple[dict, dict | None]:

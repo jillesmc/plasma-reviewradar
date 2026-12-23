@@ -1,5 +1,5 @@
 # Review Radar GraphQL document. Sent with `gh api graphql -F query=@<this file>
-# -f operationName=<Search|Lookup>`; every other field becomes a variable.
+# -f operationName=<Search|Page|Lookup>`; every other field becomes a variable.
 
 query Search($authored: String!, $direct: String!, $team: String!, $reviewed: String!,
              $issues: String!, $assigned: String!) {
@@ -9,6 +9,12 @@ query Search($authored: String!, $direct: String!, $team: String!, $reviewed: St
   reviewed: search(query: $reviewed, type: ISSUE, first: 50) { ...SearchPage }
   issues: search(query: $issues, type: ISSUE, first: 50) { ...SearchPage }
   assigned: search(query: $assigned, type: ISSUE, first: 50) { ...SearchPage }
+  rateLimit { cost remaining limit resetAt }
+}
+
+# Next page of one alias (`after:` cursor), until 200 nodes per alias.
+query Page($q: String!, $after: String) {
+  page: search(query: $q, type: ISSUE, first: 50, after: $after) { ...SearchPage }
   rateLimit { cost remaining limit resetAt }
 }
 

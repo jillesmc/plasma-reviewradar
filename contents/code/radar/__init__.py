@@ -6,6 +6,7 @@ Modules:
   classify  -- pure: GraphQL node -> persisted Node -> classified Item
   diff      -- pure: previous state + items -> next state, view, transitions
   state     -- per-instance StateStore (flock, atomic write)
+  schedule  -- pure: tick planning, rate-limit modes, nextPollAt
   gh        -- the only module that runs gh (RADAR_GH)
   dnd       -- the only module that runs qdbus6 (RADAR_DND)
   poller    -- two-phase poll, act verbs, snapshot assembly

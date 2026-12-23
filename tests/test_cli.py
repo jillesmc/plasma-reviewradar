@@ -79,22 +79,25 @@ class PollTests(CliTestCase):
         self.assertTrue((env.state_dir / "ghe.acme.io-octocat-42.json").exists())
 
     def test_it016_truncated(self):
-        """IT-016 (S1 part): 260 authored PRs, 50 per page -> `truncated` entry. Paging to 200 (4 pages) is S3."""
+        """IT-016: 260 authored PRs -> paged to 200 (4 GraphQL pages for that alias) and a `truncated` entry."""
         env = self.make_env("scenario_260_authored")
         snap = env.run("poll", "--instance", "42")
-        self.assertEqual(snap["truncated"], [{"relation": "authored", "shown": 50, "total": 260}])
-        self.assertEqual(len([argv for argv in env.calls() if "graphql" in argv]), 1)
+        self.assertEqual(snap["truncated"], [{"relation": "authored", "shown": 200, "total": 260}])
+        self.assertEqual(snap["counts"]["waiting"], 200)
+        graphql = [argv for argv in env.calls() if "graphql" in argv]
+        self.assertEqual(len(graphql), 4)
+        self.assertEqual(len([argv for argv in graphql if "operationName=Page" in argv]), 3)
 
     def test_full_interval_gate(self):
-        """Minimal gate: a tick before fullInterval elapsed serves the cache with no graphql call."""
+        """A tick before fullInterval elapsed serves the cache with no graphql call (304 check only)."""
         env = self.make_env()
         env.run("poll", "--instance", "42")
         env.log.unlink()
         snap = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:01:00Z")
-        self.assertEqual((snap["source"], snap["notifications"]), ("cache", "skip"))
+        self.assertEqual((snap["source"], snap["notifications"]), ("cache", "304"))
         self.assertFalse(any("graphql" in argv for argv in env.calls()))
         self.assertEqual(snap["events"]["popups"], [])
-        self.assertEqual(snap["nextPollAt"], "2026-12-23T18:03:00Z")
+        self.assertEqual(snap["nextPollAt"], "2026-12-23T18:02:00Z")  # next notifications check
         forced = env.run("poll", "--instance", "42", "--force", RADAR_NOW="2026-12-23T18:01:30Z")
         self.assertEqual(forced["source"], "graphql")
         clamped = env.run("poll", "--instance", "42", "--settings", '{"fullInterval": 30}',
@@ -124,6 +127,162 @@ class PollTests(CliTestCase):
         self.assertEqual(missing["error"]["code"], "gh_missing")
         self.assertEqual(missing["items"], good["items"])
         self.assertGreater(missing["seq"], bad["seq"])
+
+
+class PollerTests(CliTestCase):
+    """Hybrid poller and rate limits (Spec: Polling and limits; ADR-001; Safety Invariants 3 and 8)."""
+
+    def api_calls(self, env):
+        return [argv for argv in env.calls() if argv[:1] == ["api"]]
+
+    def test_it003_cached_tick_on_304(self):
+        """IT-003: third poll 60 s later, notifications 304 and full not due -> cache, 304, no popups, no graphql."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        second = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest",
+                         RADAR_NOW="2026-12-23T18:03:00Z")
+        self.assertEqual((second["source"], second["notifications"]), ("graphql", "304"))
+        self.assertEqual(second["events"]["popups"][0]["reason"], {"code": "review_requested"})
+        env.log.unlink()
+        third = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest",
+                        RADAR_NOW="2026-12-23T18:04:00Z")
+        self.assertEqual((third["source"], third["notifications"], third["ok"]), ("cache", "304", True))
+        self.assertEqual(third["events"]["popups"], [])
+        self.assertEqual(third["items"], second["items"])
+        self.assertEqual(third["nextPollAt"], "2026-12-23T18:05:00Z")
+        calls = self.api_calls(env)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("notifications", calls[0])
+        self.assertIn('If-None-Match: W/"abc"', calls[0])
+        self.assertFalse(any("graphql" in argv for argv in env.calls()))
+
+    def test_early_full_on_notifications_activity(self):
+        """Notifications 200 with a thread updated after the last full -> early full; inside the 60 s gap it waits."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_activity",
+                       RADAR_NOW="2026-12-23T18:01:00Z")
+        self.assertEqual((snap["source"], snap["notifications"]), ("graphql", "200"))
+        self.assertEqual(snap["events"]["popups"][0]["itemId"], "PR_kwDOAbc204")
+        quiet = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_activity",
+                        RADAR_NOW="2026-12-23T18:02:00Z")
+        self.assertEqual((quiet["source"], quiet["notifications"]), ("cache", "304"))
+
+        gap = self.make_env()
+        gap.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:00:20Z")
+        inside = gap.run("poll", "--instance", "42", "--force", RADAR_FAKE_SCENARIO="scenario_activity",
+                         RADAR_NOW="2026-12-23T18:00:40Z")  # manual refresh: full now, notifications not due
+        self.assertEqual((inside["source"], inside["notifications"]), ("graphql", "skip"))
+        waiting = gap.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_activity",
+                          RADAR_NOW="2026-12-23T18:01:20Z")  # activity 18:00:30 < last full 18:00:40
+        self.assertEqual((waiting["source"], waiting["notifications"]), ("cache", "200"))
+
+    def test_manual_refresh_minimum(self):
+        """--force at most once per 10 s (full.lastManualAt); a refused force is a normal tick."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        first = env.run("poll", "--instance", "42", "--force", RADAR_NOW="2026-12-23T18:00:30Z")
+        self.assertEqual(first["source"], "graphql")
+        self.assertEqual(env.state_file("github.com-octocat-42.json")["full"]["lastManualAt"], "2026-12-23T18:00:30Z")
+        again = env.run("poll", "--instance", "42", "--force", RADAR_NOW="2026-12-23T18:00:35Z")
+        self.assertEqual((again["source"], again["ok"]), ("cache", True))
+        third = env.run("poll", "--instance", "42", "--force", RADAR_NOW="2026-12-23T18:00:40Z")
+        self.assertEqual(third["source"], "graphql")
+
+    def test_it009_errors_keep_cache(self):
+        """IT-009: offline after a good poll -> ok=false, offline, cached items and counts; unauth -> host in detail."""
+        env = self.make_env()
+        good = env.run("poll", "--instance", "42")
+        bad = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="offline", RADAR_NOW=LATER)
+        self.assertEqual((bad["ok"], bad["source"], bad["error"]["code"]), (False, "cache", "offline"))
+        self.assertEqual((bad["items"], bad["counts"]), (good["items"], good["counts"]))
+        self.assertEqual(bad["error"]["cachedAt"], good["fetchedAt"])
+        self.assertEqual(bad["error"]["retryAt"], "2026-12-23T18:11:00Z")
+        self.assertIn("api.github.com", bad["error"]["detail"])
+        self.assertEqual(bad["events"]["popups"], [])
+        unauth = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="unauth", RADAR_NOW=LATER2)
+        self.assertEqual((unauth["ok"], unauth["error"]["code"]), (False, "gh_unauthenticated"))
+        self.assertIn("github.com", unauth["error"]["detail"])
+        self.assertEqual(unauth["items"], good["items"])
+        recovered = env.run("poll", "--instance", "42", RADAR_NOW=LATER3)
+        self.assertEqual((recovered["ok"], recovered["error"], recovered["events"]["popups"]), (True, None, []))
+
+    def test_it015_notifications_unavailable(self):
+        """IT-015: notifications 404 -> warning + "unavailable"; full query still runs on its schedule only."""
+        env = self.make_env("scenario_notif_404")
+        snap = env.run("poll", "--instance", "42")
+        self.assertEqual((snap["source"], snap["notifications"], snap["ok"]), ("graphql", "unavailable", True))
+        self.assertEqual(snap["warnings"], ["notifications_unavailable"])
+        self.assertEqual(snap["nextPollAt"], "2026-12-23T18:03:00Z")  # full interval only
+        env.log.unlink()
+        cached = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:01:00Z")
+        self.assertEqual((cached["source"], cached["notifications"]), ("cache", "unavailable"))
+        self.assertEqual(cached["warnings"], ["notifications_unavailable"])
+        self.assertEqual(self.api_calls(env), [])
+        due = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:03:00Z")
+        self.assertEqual((due["source"], due["notifications"]), ("graphql", "unavailable"))
+        self.assertEqual(len([a for a in self.api_calls(env) if "notifications" in a]), 1)  # re-probed with the full
+        fixed = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_mixed",
+                        RADAR_NOW="2026-12-23T18:06:00Z")
+        self.assertEqual((fixed["notifications"], fixed["warnings"]), ("200", []))
+
+    def test_it017_low_budget_and_secondary(self):
+        """IT-017: remaining 420 -> low_budget, nextPollAt >= full + 600 s; secondary (Retry-After 90) -> backoff."""
+        env = self.make_env("scenario_low_budget")
+        snap = env.run("poll", "--instance", "42")
+        self.assertEqual((snap["rate"]["mode"], snap["rate"]["remaining"]), ("low_budget", 420))
+        self.assertEqual(snap["nextPollAt"], "2026-12-23T18:10:00Z")
+        env.log.unlink()
+        slow = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:05:00Z")
+        self.assertEqual((slow["source"], slow["notifications"]), ("cache", "skip"))
+        self.assertEqual(self.api_calls(env), [])
+
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        hit = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="secondary", RADAR_NOW=LATER)
+        self.assertEqual((hit["ok"], hit["error"]["code"], hit["rate"]["mode"]),
+                         (False, "secondary_rate_limit", "secondary_backoff"))
+        self.assertEqual(hit["error"]["retryAt"], "2026-12-23T18:11:30Z")
+        self.assertEqual(hit["nextPollAt"], "2026-12-23T18:11:30Z")
+        self.assertEqual(env.state_file("github.com-octocat-42.json")["full"]["intervalOverride"], 360)
+        env.log.unlink()
+        waiting = env.run("poll", "--instance", "42", "--force", RADAR_NOW="2026-12-23T18:11:00Z")
+        self.assertEqual((waiting["error"]["code"], waiting["error"]["retryAt"]),
+                         ("secondary_rate_limit", "2026-12-23T18:11:30Z"))
+        self.assertEqual(self.api_calls(env), [])  # nothing sent inside the wait, manual included
+        retry = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:11:30Z")
+        self.assertEqual((retry["ok"], retry["source"], retry["rate"]["mode"]), (True, "graphql", "secondary_backoff"))
+        self.assertEqual(retry["nextPollAt"], "2026-12-23T18:17:30Z")  # doubled interval (360 s)
+        restored = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:17:30Z")
+        self.assertEqual((restored["source"], restored["rate"]["mode"]), ("graphql", "normal"))
+
+    def test_ut085_exhausted_blocks_forced_refresh(self):
+        """UT-085 (process level): RATE_LIMITED -> rate_limited until resetAt; --force sends no GitHub request."""
+        env = self.make_env()
+        env.run("poll", "--instance", "42")
+        hit = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="rate_exhausted", RADAR_NOW=LATER)
+        self.assertEqual((hit["ok"], hit["error"]["code"], hit["error"]["retryAt"], hit["rate"]["mode"]),
+                         (False, "rate_limited", "2026-12-23T18:40:00Z", "exhausted"))
+        env.log.unlink()
+        forced = env.run("poll", "--instance", "42", "--force", RADAR_NOW=LATER2)
+        self.assertEqual((forced["error"]["code"], forced["error"]["retryAt"], forced["nextPollAt"]),
+                         ("rate_limited", "2026-12-23T18:40:00Z", "2026-12-23T18:40:00Z"))
+        self.assertEqual(forced["items"], hit["items"])
+        self.assertEqual(self.api_calls(env), [])
+        self.assertIsNone(env.state_file("github.com-octocat-42.json")["full"]["lastManualAt"])
+        resumed = env.run("poll", "--instance", "42", RADAR_NOW="2026-12-23T18:40:00Z")
+        self.assertEqual((resumed["ok"], resumed["source"], resumed["rate"]["mode"]), (True, "graphql", "normal"))
+
+    def test_it023_shared_deadline(self):
+        """IT-023: fixture slow (40 s) -> poll returns within the 25 s deadline with offline and the cached items."""
+        env = self.make_env()
+        good = env.run("poll", "--instance", "42")
+        started = time.monotonic()
+        snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="slow", RADAR_FAKE_DELAY="40", RADAR_NOW=LATER)
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 27)
+        self.assertEqual((snap["ok"], snap["error"]["code"]), (False, "offline"))
+        self.assertEqual(snap["items"], good["items"])
 
 
 class ActTests(CliTestCase):

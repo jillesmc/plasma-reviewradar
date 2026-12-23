@@ -1,0 +1,544 @@
+{
+ "login": "octocat",
+ "nodes": {
+  "I_kwDOAbc301": {
+   "__typename": "Issue",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "octocat"
+   },
+   "comments": {
+    "nodes": [
+     {
+      "author": {
+       "__typename": "User",
+       "login": "octocat"
+      },
+      "createdAt": "2026-12-23T14:00:00Z"
+     }
+    ]
+   },
+   "id": "I_kwDOAbc301",
+   "number": 310,
+   "repository": {
+    "nameWithOwner": "acme/web"
+   },
+   "state": "OPEN",
+   "title": "Flaky login test",
+   "updatedAt": "2026-12-23T14:00:00Z",
+   "url": "https://github.com/acme/web/issues/310"
+  },
+  "I_kwDOAbc302": {
+   "__typename": "Issue",
+   "assignees": {
+    "nodes": [
+     {
+      "login": "octocat"
+     }
+    ]
+   },
+   "author": {
+    "__typename": "User",
+    "login": "bob"
+   },
+   "comments": {
+    "nodes": [
+     {
+      "author": {
+       "__typename": "Bot",
+       "login": "coderabbitai"
+      },
+      "createdAt": "2026-12-23T15:00:00Z"
+     }
+    ]
+   },
+   "id": "I_kwDOAbc302",
+   "number": 5,
+   "repository": {
+    "nameWithOwner": "acme/infra"
+   },
+   "state": "OPEN",
+   "title": "Rotate staging keys",
+   "updatedAt": "2026-12-23T15:00:00Z",
+   "url": "https://github.com/acme/infra/issues/5"
+  },
+  "PR_kwDOAbc123": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "alice"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "SUCCESS"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc123",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 41,
+   "repository": {
+    "nameWithOwner": "acme/api"
+   },
+   "reviewDecision": "REVIEW_REQUIRED",
+   "reviewRequests": {
+    "nodes": [
+     {
+      "requestedReviewer": {
+       "__typename": "User",
+       "login": "octocat"
+      }
+     }
+    ]
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "Add retry to uploader",
+   "updatedAt": "2026-12-23T17:58:12Z",
+   "url": "https://github.com/acme/api/pull/41"
+  },
+  "PR_kwDOAbc201": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "octocat"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "PENDING"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc201",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 50,
+   "repository": {
+    "nameWithOwner": "acme/api"
+   },
+   "reviewDecision": null,
+   "reviewRequests": {
+    "nodes": [
+     {
+      "requestedReviewer": {
+       "__typename": "User",
+       "login": "bob"
+      }
+     }
+    ]
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "Speed up CI cache",
+   "updatedAt": "2026-12-23T17:40:00Z",
+   "url": "https://github.com/acme/api/pull/50"
+  },
+  "PR_kwDOAbc203": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "octocat"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "SUCCESS"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc203",
+   "isDraft": false,
+   "mergeable": "UNKNOWN",
+   "number": 7,
+   "repository": {
+    "nameWithOwner": "acme/cli"
+   },
+   "reviewDecision": "APPROVED",
+   "reviewRequests": {
+    "nodes": []
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "Add --json flag",
+   "updatedAt": "2026-12-23T17:30:00Z",
+   "url": "https://github.com/acme/cli/pull/7"
+  },
+  "PR_kwDOAbc204": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "bob"
+   },
+   "comments": {
+    "nodes": [
+     {
+      "author": {
+       "__typename": "User",
+       "login": "octocat"
+      },
+      "createdAt": "2026-12-23T16:00:00Z"
+     }
+    ]
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "SUCCESS"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc204",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 38,
+   "repository": {
+    "nameWithOwner": "acme/api"
+   },
+   "reviewDecision": "REVIEW_REQUIRED",
+   "reviewRequests": {
+    "nodes": []
+   },
+   "reviews": {
+    "nodes": [
+     {
+      "author": {
+       "__typename": "User",
+       "login": "octocat"
+      },
+      "createdAt": "2026-12-23T15:50:00Z",
+      "submittedAt": "2026-12-23T15:50:00Z"
+     }
+    ]
+   },
+   "state": "OPEN",
+   "title": "Refactor auth middleware",
+   "updatedAt": "2026-12-23T16:00:00Z",
+   "url": "https://github.com/acme/api/pull/38"
+  },
+  "PR_kwDOAbc205": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "octocat"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "SUCCESS"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc205",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 44,
+   "repository": {
+    "nameWithOwner": "acme/api"
+   },
+   "reviewDecision": "REVIEW_REQUIRED",
+   "reviewRequests": {
+    "nodes": [
+     {
+      "requestedReviewer": {
+       "__typename": "Team",
+       "combinedSlug": "acme/platform"
+      }
+     }
+    ]
+   },
+   "reviews": {
+    "nodes": [
+     {
+      "author": {
+       "__typename": "Bot",
+       "login": "coderabbitai"
+      },
+      "createdAt": "2026-12-23T17:10:00Z",
+      "submittedAt": "2026-12-23T17:10:00Z"
+     }
+    ]
+   },
+   "state": "OPEN",
+   "title": "Add rate limiter",
+   "updatedAt": "2026-12-23T17:10:00Z",
+   "url": "https://github.com/acme/api/pull/44"
+  },
+  "PR_kwDOAbc401": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "bob"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "SUCCESS"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc401",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 60,
+   "repository": {
+    "nameWithOwner": "acme/api"
+   },
+   "reviewDecision": null,
+   "reviewRequests": {
+    "nodes": [
+     {
+      "requestedReviewer": {
+       "__typename": "Team",
+       "combinedSlug": "acme/platform"
+      }
+     }
+    ]
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "Bump deps",
+   "updatedAt": "2026-12-23T12:00:00Z",
+   "url": "https://github.com/acme/api/pull/60"
+  },
+  "PR_kwDOAbc402": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "octocat"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "PENDING"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc402",
+   "isDraft": true,
+   "mergeable": "MERGEABLE",
+   "number": 11,
+   "repository": {
+    "nameWithOwner": "octocat/dotfiles"
+   },
+   "reviewDecision": null,
+   "reviewRequests": {
+    "nodes": []
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "WIP: new prompt",
+   "updatedAt": "2026-12-23T11:00:00Z",
+   "url": "https://github.com/octocat/dotfiles/pull/11"
+  },
+  "PR_kwDOAbc403": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "alice"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "SUCCESS"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc403",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 20,
+   "repository": {
+    "nameWithOwner": "acme/web"
+   },
+   "reviewDecision": null,
+   "reviewRequests": {
+    "nodes": [
+     {
+      "requestedReviewer": {
+       "__typename": "Team",
+       "combinedSlug": "acme/frontend"
+      }
+     }
+    ]
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "Dark mode",
+   "updatedAt": "2026-12-23T10:00:00Z",
+   "url": "https://github.com/acme/web/pull/20"
+  },
+  "PR_kwDOAbc777": {
+   "__typename": "PullRequest",
+   "assignees": {
+    "nodes": []
+   },
+   "author": {
+    "__typename": "User",
+    "login": "octocat"
+   },
+   "comments": {
+    "nodes": []
+   },
+   "commits": {
+    "nodes": [
+     {
+      "commit": {
+       "statusCheckRollup": {
+        "state": "FAILURE"
+       }
+      }
+     }
+    ]
+   },
+   "id": "PR_kwDOAbc777",
+   "isDraft": false,
+   "mergeable": "MERGEABLE",
+   "number": 9,
+   "repository": {
+    "nameWithOwner": "octocat/dotfiles"
+   },
+   "reviewDecision": null,
+   "reviewRequests": {
+    "nodes": []
+   },
+   "reviews": {
+    "nodes": []
+   },
+   "state": "OPEN",
+   "title": "Bump nvim config",
+   "updatedAt": "2026-12-23T17:55:40Z",
+   "url": "https://github.com/octocat/dotfiles/pull/9"
+  }
+ },
+ "notifications": {
+  "etag": "W/\"abc\"",
+  "threads": []
+ },
+ "rateLimit": {
+  "cost": 14,
+  "limit": 5000,
+  "remaining": 420,
+  "resetAt": "2026-12-23T18:40:00Z"
+ },
+ "search": {
+  "assigned": [
+   "I_kwDOAbc302"
+  ],
+  "authored": [
+   "PR_kwDOAbc777",
+   "PR_kwDOAbc201",
+   "PR_kwDOAbc203",
+   "PR_kwDOAbc205",
+   "PR_kwDOAbc402"
+  ],
+  "direct": [
+   "PR_kwDOAbc123"
+  ],
+  "issues": [
+   "I_kwDOAbc301"
+  ],
+  "reviewed": [
+   "PR_kwDOAbc204"
+  ],
+  "team": [
+   "PR_kwDOAbc123",
+   "PR_kwDOAbc401",
+   "PR_kwDOAbc403"
+  ]
+ }
+}

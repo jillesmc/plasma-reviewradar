@@ -13,15 +13,24 @@ Environment:
 
 It answers:
   gh auth status --active --hostname H --json hosts
-  gh api graphql --hostname H -i -F query=@FILE -f operationName=Search|Lookup -f k=v...
+  gh api graphql --hostname H -i -F query=@FILE -f operationName=Search|Page|Lookup -f k=v...
   gh api --hostname H -i notifications [-H "If-None-Match: ETAG"]
+
+Scenario `notifications` block: {etag, threads, status?}; status 403/404 answers
+"Not Found" (token without the notifications scope). Failure modes: `secondary`
+answers every API call with 403 + Retry-After 90; `rate_exhausted` answers
+GraphQL with RATE_LIMITED (+ X-RateLimit-Reset) while notifications still work.
 """
 
 import json
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "contents" / "code"))
+from radar.gh import BASE_QUERIES  # noqa: E402  (maps a Page query back to its alias)
 
 FIXTURES = Path(__file__).with_name("fixtures")
 FAILURE_MODES = {"offline", "unauth", "secondary", "rate_exhausted", "slow", "crash"}
@@ -73,7 +82,7 @@ def auth_status(argv, data, mode):
     respond(json.dumps({"hosts": {host: [entry]}}) + "\n")
 
 
-def api_failure(mode):
+def api_failure(mode, is_graphql):
     if mode == "offline":
         respond("", "error connecting to api.github.com\ndial tcp: lookup api.github.com: no such host\n", 1)
     if mode == "secondary":
@@ -81,9 +90,11 @@ def api_failure(mode):
                                       "before you try again.", "documentation_url": "https://docs.github.com"})
         respond("HTTP/2.0 403 Forbidden\r\nRetry-After: 90\r\nContent-Type: application/json\r\n\r\n" + body,
                 "gh: You have exceeded a secondary rate limit. (HTTP 403)\n", 1)
-    if mode == "rate_exhausted":
+    if mode == "rate_exhausted" and is_graphql:
+        reset = int(datetime.fromisoformat("2026-12-23T18:40:00+00:00").timestamp())
         body = json.dumps({"errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded for user ID 1."}]})
-        respond(HEAD_200 + "X-Ratelimit-Remaining: 0\r\n\r\n" + body, "gh: API rate limit exceeded for user ID 1.\n", 1)
+        respond(HEAD_200 + f"X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: {reset}\r\n\r\n" + body,
+                "gh: API rate limit exceeded for user ID 1.\n", 1)
 
 
 def graphql(argv, data, mode):
@@ -117,20 +128,36 @@ def graphql(argv, data, mode):
             body["errors"] = errors
         respond(HEAD_200 + "\r\n" + json.dumps(body), "gh: Could not resolve to a node\n" if errors else "",
                 1 if errors else 0)
-    result = {"rateLimit": rate}
     counts = data.get("issueCount", {})
-    for alias, ids in data.get("search", {}).items():
-        matches = [nodes[i] for i in ids if i in nodes]
-        page = matches[:PAGE_SIZE]
-        more = len(matches) > PAGE_SIZE
-        result[alias] = {"issueCount": counts.get(alias, len(matches)),
-                         "pageInfo": {"hasNextPage": more, "endCursor": str(PAGE_SIZE) if more else None},
-                         "nodes": page}
+
+    def page(alias, offset):
+        matches = [nodes[i] for i in data.get("search", {}).get(alias, []) if i in nodes]
+        end = offset + PAGE_SIZE
+        more = len(matches) > end
+        return {"issueCount": counts.get(alias, len(matches)),
+                "pageInfo": {"hasNextPage": more, "endCursor": str(end) if more else None},
+                "nodes": matches[offset:end]}
+
+    if operation == "Page":
+        query = next((v for k, v in values if k == "q"), "")
+        alias = next((a for a, base in BASE_QUERIES.items() if query.startswith(base + " ")), None)
+        after = next((v for k, v in values if k == "after"), "0")
+        body = {"page": page(alias, int(after or 0)), "rateLimit": {**rate, "cost": 1}}
+        respond(HEAD_200 + "\r\n" + json.dumps({"data": body}))
+    result = {"rateLimit": rate}
+    for alias in data.get("search", {}):
+        result[alias] = page(alias, 0)
     respond(HEAD_200 + "\r\n" + json.dumps({"data": result}))
 
 
 def notifications(argv, data):
     note = data.get("notifications") or {}
+    if note.get("status") in (403, 404):
+        status = note["status"]
+        reason = "Forbidden" if status == 403 else "Not Found"
+        body = json.dumps({"message": reason, "documentation_url": "https://docs.github.com/rest"})
+        respond(f"HTTP/2.0 {status} {reason}\r\nContent-Type: application/json\r\n\r\n" + body,
+                f"gh: {reason} (HTTP {status})\n", 1)
     etag = note.get("etag")
     sent = None
     for i, arg in enumerate(argv):
@@ -151,7 +178,7 @@ def main(argv):
     if argv[:1] == ["api"]:
         if mode == "slow":
             time.sleep(float(os.environ.get("RADAR_FAKE_DELAY") or 10))
-        api_failure(mode)
+        api_failure(mode, "graphql" in argv)
         if "graphql" in argv:
             graphql(argv, data, mode)
         if "notifications" in argv:

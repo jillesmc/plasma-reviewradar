@@ -149,25 +149,55 @@ class Calls(GhTestCase):
         self.assertIn("myReviews", found["PR_kwDOAbc205"])
         self.assertIsNone(found["I_kwDOAbc302"])
 
-    def test_ut092_truncation_reported(self):
-        """UT-092 (S1 part): issueCount above the returned page -> truncated entry.
+    def test_ut092_pagination_to_200(self):
+        """UT-092: issueCount 260, 50 per page -> follows `after` cursors to 200 nodes, then truncated 200 of 260."""
+        log = self.use_fake("scenario_260_authored")
+        raw, rate = gh.search_all("github.com", gh.build_queries())
+        self.assertEqual((raw["authored"]["issueCount"], len(raw["authored"]["nodes"])), (260, 200))
+        self.assertEqual(len({n["id"] for n in raw["authored"]["nodes"]}), 200)
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        pages = [argv for argv in calls if "operationName=Page" in argv]
+        self.assertEqual([[a for a in argv if a.startswith("after=")] for argv in pages],
+                         [["after=50"], ["after=100"], ["after=150"]])
+        self.assertTrue(all("q=" + gh.build_queries()["authored"] in argv for argv in pages))
+        self.assertEqual(rate["lastCost"], 14 + 3)  # every page's cost is summed
+        fetched = poller.fetch("github.com", "octocat", Settings(), empty_state("github.com", "octocat", "t"),
+                               gh.Deadline())
+        self.assertEqual(fetched.truncated, [{"relation": "authored", "shown": 200, "total": 260}])
+        self.assertEqual(len(fetched.nodes), 200)
 
-        Following `after` cursors up to 200 is S3 (pagination); S1 reports what it got.
-        """
-        page = {"issueCount": 260, "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
-                "nodes": [{"__typename": "Issue", "id": f"I_{n}", "number": n, "title": "t", "url": "u",
-                           "state": "OPEN", "updatedAt": "2026-12-23T10:00:00Z",
-                           "repository": {"nameWithOwner": "acme/api"}, "author": {"__typename": "User",
-                                                                                   "login": "octocat"},
-                           "assignees": {"nodes": []}, "comments": {"nodes": []}} for n in range(50)]}
-        empty = {"issueCount": 0, "nodes": []}
-        raw = {alias: empty for alias in gh.BASE_QUERIES}
-        raw["issues"] = page
-        with mock.patch.object(gh, "search_all", return_value=(raw, None)):
-            fetched = poller.fetch("github.com", "octocat", Settings(), empty_state("github.com", "octocat", "t"),
-                                   gh.Deadline())
-        self.assertEqual(fetched.truncated, [{"relation": "authored", "shown": 50, "total": 260}])
+    def test_ut110_notifications_403_precedence(self):
+        """UT-110: /notifications 403 + Retry-After -> secondary_rate_limit; plain 403/404 -> notifications_unavailable."""
+        self.use_script(stdout="HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n\r\n" + json.dumps({"message": "Forbidden"}),
+                        stderr="gh: Forbidden (HTTP 403)\n", code=1)
+        with self.assertRaises(gh.GhError) as ctx:
+            gh.notifications_since("github.com", 'W/"abc"')
+        self.assertEqual((ctx.exception.code, ctx.exception.retry_after), ("secondary_rate_limit", 60))
+        body = json.dumps({"message": "You have exceeded a secondary rate limit"})
+        self.use_script(stdout="HTTP/2.0 403 Forbidden\r\n\r\n" + body, stderr="gh: (HTTP 403)\n", code=1)
+        with self.assertRaises(gh.GhError) as ctx:
+            gh.notifications_since("github.com", None)
+        self.assertEqual(ctx.exception.code, "secondary_rate_limit")
+        for status in (403, 404):
+            with self.subTest(status=status):
+                self.use_script(stdout=f"HTTP/2.0 {status} Nope\r\n\r\n" + json.dumps({"message": "Not Found"}),
+                                stderr=f"gh: Not Found (HTTP {status})\n", code=1)
+                with self.assertRaises(gh.GhError) as ctx:
+                    gh.notifications_since("github.com", None)
+                self.assertEqual(ctx.exception.code, "notifications_unavailable")
 
+    def test_notifications_200_and_poll_interval(self):
+        """200 -> new ETag, threads and GitHub's X-Poll-Interval."""
+        threads = [{"id": "1", "updated_at": "2026-12-23T18:00:30Z"}]
+        self.use_script(stdout='HTTP/2.0 200 OK\r\nEtag: W/"def"\r\nX-Poll-Interval: 120\r\n\r\n' + json.dumps(threads))
+        self.assertEqual(gh.notifications_since("github.com", 'W/"abc"'), (200, 'W/"def"', threads, 120))
+
+    def test_rate_limited_reset_header(self):
+        """RATE_LIMITED GraphQL errors carry GitHub's X-RateLimit-Reset as reset_at."""
+        self.use_fake("rate_exhausted")
+        with self.assertRaises(gh.GhError) as ctx:
+            gh.search_all("github.com", gh.build_queries())
+        self.assertEqual((ctx.exception.code, ctx.exception.reset_at), ("rate_limited", "2026-12-23T18:40:00Z"))
 
 if __name__ == "__main__":
     unittest.main()
