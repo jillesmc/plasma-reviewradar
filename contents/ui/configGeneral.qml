@@ -1,18 +1,62 @@
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
+import org.kde.kquickcontrolsaddons as KQuickControlsAddons
+import org.kde.plasma.plasmoid
+import org.kde.plasma.plasma5support as P5Support
 
-// Minimal General page (the full page with API hints and fast-check status is S7).
+import "labels.js" as Labels
+import "configpages.js" as ConfigPages
+
+// Settings › General (_uiux.md S11): host, intervals with the API-usage hint,
+// and the fast-check status.
+//
+// Snapshot data on a config page: the page has no access to the widget's
+// in-memory snapshot, so it runs `radar.py state` once for this instance
+// (saved host + Plasmoid.id, exactly what main.qml passes) through its own
+// executable DataSource. The state file holds what the hint needs: rate.lastCost
+// of the last full run and notifications.unavailable (the persisted
+// notifications_unavailable warning). `state` is read-only and takes no lock.
+//
 // Every `cfg_<name>` alias maps to <entry name="<name>"> in contents/config/main.xml.
 // The `cfg_<name>Default` properties are filled in by Plasma; declaring them keeps the log clean.
 KCM.SimpleKCM {
+    id: page
+
     property alias cfg_ghHost: hostField.text
     property string cfg_ghHostDefault
     property alias cfg_notificationsInterval: fastSpin.value
     property int cfg_notificationsIntervalDefault
     property alias cfg_fullInterval: fullSpin.value
     property int cfg_fullIntervalDefault
+
+    // Raw state of this instance from `radar.py state` (null until it answers).
+    property var radarState: null
+    readonly property string savedHost: String(Plasmoid.configuration.ghHost || "").trim() || "github.com"
+    readonly property string scriptPath: decodeURIComponent(
+        Qt.resolvedUrl("../code/radar.py").toString().replace(/^file:\/\//, ""))
+    readonly property bool fastChecksUnavailable: ConfigPages.fastChecksUnavailable(radarState)
+
+    Component.onCompleted: {
+        Labels.install((...a) => i18n(...a), (...a) => i18nc(...a), (...a) => i18np(...a));
+        stateSource.connectSource(ConfigPages.stateCommand(scriptPath, savedHost, String(Plasmoid.id)));
+    }
+
+    P5Support.DataSource {
+        id: stateSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: (sourceName, data) => {
+            disconnectSource(sourceName); // one-shot
+            page.radarState = ConfigPages.parseJson(data);
+        }
+    }
+
+    KQuickControlsAddons.Clipboard {
+        id: clipboard
+    }
 
     Kirigami.FormLayout {
         QQC2.TextField {
@@ -21,24 +65,78 @@ KCM.SimpleKCM {
             placeholderText: "github.com"
         }
 
-        QQC2.SpinBox {
-            id: fastSpin
-            Kirigami.FormData.label: i18n("Fast check every:")
-            from: 60
-            to: 600
-            stepSize: 30
-            textFromValue: (value, locale) => i18np("%1 second", "%1 seconds", value)
-            valueFromText: (text, locale) => parseInt(text)
+        Item {
+            Kirigami.FormData.isSection: true
         }
 
-        QQC2.SpinBox {
-            id: fullSpin
+        RowLayout {
+            Kirigami.FormData.label: i18n("Fast check every:")
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.SpinBox {
+                id: fastSpin
+                from: 60
+                to: 600
+                stepSize: 30
+                editable: true
+                Accessible.name: i18n("Fast check interval in seconds")
+            }
+            QQC2.Label {
+                text: i18nc("unit after an interval spin box", "seconds")
+            }
+        }
+
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            text: i18n("Asks GitHub whether anything changed; free when nothing did")
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+            wrapMode: Text.Wrap
+        }
+
+        Kirigami.InlineMessage {
+            id: fastCheckMessage
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            visible: page.fastChecksUnavailable
+            type: Kirigami.MessageType.Warning
+            text: i18n("%1. To enable them, run: %2", Labels.fastChecksUnavailableText(fullSpin.value),
+                       ConfigPages.refreshScopeCommand(page.savedHost))
+            actions: [
+                Kirigami.Action {
+                    text: i18n("Copy command")
+                    icon.name: "edit-copy"
+                    onTriggered: clipboard.content = ConfigPages.refreshScopeCommand(page.savedHost)
+                }
+            ]
+        }
+
+        RowLayout {
             Kirigami.FormData.label: i18n("Full refresh every:")
-            from: 120
-            to: 3600
-            stepSize: 60
-            textFromValue: (value, locale) => i18np("%1 second", "%1 seconds", value)
-            valueFromText: (text, locale) => parseInt(text)
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.SpinBox {
+                id: fullSpin
+                from: 120
+                to: 3600
+                stepSize: 60
+                editable: true
+                Accessible.name: i18n("Full refresh interval in seconds")
+            }
+            QQC2.Label {
+                text: i18nc("unit after an interval spin box", "seconds")
+            }
+        }
+
+        QQC2.Label {
+            id: apiHint
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            text: Labels.apiHintText(ConfigPages.pointsPerHour(ConfigPages.lastCost(page.radarState), fullSpin.value))
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+            wrapMode: Text.Wrap
         }
     }
 }

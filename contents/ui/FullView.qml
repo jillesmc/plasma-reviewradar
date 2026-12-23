@@ -469,8 +469,17 @@ PlasmaExtras.Representation {
                     onMarkSeenRequested: itemId => view.markSeen(itemId)
                 }
 
+                // Row insert/remove (_uiux.md Motion), all over longDuration: an inserted row
+                // fades in while sliding down a little; a removed row fades out while the rows
+                // below slide up (displaced). Kirigami units drop to ~0 when animations are instant.
                 add: Transition {
                     NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Kirigami.Units.longDuration }
+                    NumberAnimation {
+                        property: "y"
+                        from: ViewTransition.destination.y - Kirigami.Units.gridUnit
+                        duration: Kirigami.Units.longDuration
+                        easing.type: Easing.OutQuad
+                    }
                 }
                 remove: Transition {
                     NumberAnimation { property: "opacity"; to: 0; duration: Kirigami.Units.longDuration }

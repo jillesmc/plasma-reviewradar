@@ -1,4 +1,4 @@
-"""Sound source resolution (pure apart from a file readability check).
+"""Sound source resolution and the `check-sound` probe (file and PATH checks only).
 
 A per-class source is `event:<theme sound id>` or `file:<absolute path>`
 (KConfig sound*Source keys). QML plays the resolved source with
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 
 from .settings import Settings
 
@@ -40,3 +41,22 @@ def resolve_sound(source: str | None, cls: str = "needs_me") -> tuple[str, str, 
             return "file", path, None
         return default[0], default[1], "sound_file_missing"
     return default
+
+
+PLAYER = "canberra-gtk-play"
+
+
+def check_sound(file: str | None = None, dnd_on: bool = False) -> dict:
+    """`check-sound` output (_dx.md CLI): can sounds play here, and is a custom file usable?
+
+    `available`/`player` come from PATH (the settings page disables the sound
+    controls without a player); `file`/`fileOk` are added only for --file.
+    --event needs no check of its own: theme ids resolve inside the player.
+    """
+    player = shutil.which(PLAYER)
+    out = {"available": player is not None, "player": os.path.abspath(player) if player else None, "dnd": dnd_on}
+    if file is not None:
+        path = os.path.abspath(os.path.expanduser(file)) if file else ""
+        out["file"] = path
+        out["fileOk"] = bool(path) and os.path.isfile(path) and os.access(path, os.R_OK)
+    return out

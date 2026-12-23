@@ -199,6 +199,9 @@ PlasmaComponents3.ItemDelegate {
             readonly property bool shown: row.canMarkSeen && (row.hovered || row.highlighted)
             opacity: shown ? 1 : 0
             enabled: shown
+            Behavior on opacity {
+                NumberAnimation { duration: Kirigami.Units.shortDuration }
+            }
             activeFocusOnTab: false
             onClicked: row.markSeenRequested(row.item.id)
             PlasmaComponents3.ToolTip.text: i18n("Mark seen (Space)")

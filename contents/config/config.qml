@@ -12,4 +12,9 @@ ConfigModel {
         icon: "view-filter"
         source: "configScope.qml"
     }
+    ConfigCategory {
+        name: i18n("Notifications")
+        icon: "preferences-desktop-notification-bell"
+        source: "configNotifications.qml"
+    }
 }

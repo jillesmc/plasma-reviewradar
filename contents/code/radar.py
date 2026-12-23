@@ -6,6 +6,7 @@
     radar.py act   --host HOST --instance ID [--settings JSON] seen-all [--except ID...]
     radar.py act   --host HOST --instance ID reset
     radar.py state --host HOST --instance ID
+    radar.py check-sound (--event ID | --file PATH)
 
 Every verb prints exactly one JSON document to stdout (codes and parameters,
 never user-facing text) and diagnostics to stderr. Exit 0 whenever JSON was
@@ -16,8 +17,10 @@ import argparse
 import json
 import sys
 
+from radar import dnd
 from radar.poller import act, poll, read_state, reset
 from radar.settings import parse_settings
+from radar.sound import check_sound
 
 
 def _settings_json(text: str) -> dict:
@@ -68,6 +71,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_state = verbs.add_parser("state", help="print the raw state file")
     _common(p_state)
     p_state.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p_sound = verbs.add_parser("check-sound", help="report whether sounds can play (and a custom file is usable)")
+    _common(p_sound)
+    which = p_sound.add_mutually_exclusive_group(required=True)
+    which.add_argument("--event", metavar="ID", help="theme sound event id, e.g. message-attention")
+    which.add_argument("--file", metavar="PATH", help="custom sound file to validate")
     return parser
 
 
@@ -78,6 +87,8 @@ def main(argv=None) -> int:
         out = poll(args.host, args.instance, settings, force=args.force, dry_run=args.dry_run)
     elif args.verb == "state":
         out = read_state(args.host, args.instance)
+    elif args.verb == "check-sound":
+        out = check_sound(file=args.file, dnd_on=dnd.inhibited())
     elif args.action == "reset":
         out = reset(args.host, args.instance)
     elif args.action == "seen":

@@ -383,3 +383,41 @@ function popupBody(item) {
         return "";
     return i18nc("notification body: owner/repo, number, title", "%1#%2 · %3", item.repo, item.number, item.title);
 }
+
+// ---------------------------------------------------------------- settings pages
+
+// Interval in words: "3 min" when it is whole minutes, else "90 seconds".
+function intervalText(seconds) {
+    seconds = Math.max(0, Math.round(Number(seconds) || 0));
+    if (seconds >= 60 && seconds % 60 === 0)
+        return i18nc("interval in whole minutes", "%1 min", seconds / 60);
+    return i18np("%1 second", "%1 seconds", seconds);
+}
+
+// General page hint under the full refresh interval (US-035.AC-2).
+function apiHintText(points) {
+    return i18np("≈ %1 API point per hour", "≈ %1 API points per hour",
+                 Number(points).toLocaleString(Qt.locale(), "f", 0));
+}
+
+// General page note for the notifications_unavailable warning (US-031.EC-1).
+function fastChecksUnavailableText(fullInterval) {
+    return i18n("Fast checks unavailable for this login; updating every %1", intervalText(fullInterval));
+}
+
+// Source picker name of a theme sound event id (the id itself when unknown).
+function soundEventText(id) {
+    switch (id) {
+    case "message-attention": return i18n("Attention");
+    case "message-new-instant": return i18n("New message");
+    case "message-sent-instant": return i18n("Message sent");
+    case "message-highlight": return i18n("Highlight");
+    case "message-new-email": return i18n("New email");
+    case "dialog-information": return i18n("Information");
+    case "dialog-warning": return i18n("Warning");
+    case "completion-success": return i18n("Completed");
+    case "outcome-success": return i18n("Success");
+    case "bell": return i18n("Bell");
+    }
+    return id ? String(id) : "";
+}
