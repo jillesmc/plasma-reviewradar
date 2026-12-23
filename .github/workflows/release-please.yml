@@ -1,5 +1,7 @@
 # Conventional Commits on main -> release PR (CHANGELOG + KPlugin.Version bump).
 # Merging that PR creates the tag + GitHub Release with the .plasmoid attached.
+# Both test suites must pass before release-please runs, so a red main never
+# opens a release PR, tags a version or attaches a package.
 name: release-please
 
 on:
@@ -12,7 +14,34 @@ permissions:
   pull-requests: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Python suite (unit + CLI integration against tests/fake_gh.py)
+        run: python3 -m unittest discover -s tests -v
+
+      # qmltestrunner comes from qt6-declarative-dev-tools. The QML tests import
+      # only QtQuick and QtTest (no Plasma/Kirigami), so these modules are enough.
+      - name: Install Qt Quick Test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qt6-declarative-dev-tools qml6-module-qttest qml6-module-qtquick \
+            qml6-module-qtqml-workerscript
+
+      - name: QML suite (Qt Quick Test, headless)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: /usr/lib/qt6/bin/qmltestrunner -input tests/qml
+
   release-please:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - id: release
@@ -33,5 +62,15 @@ jobs:
           find contents -name '__pycache__' -prune -exec rm -rf {} +
           id=$(python3 -c "import json; print(json.load(open('metadata.json'))['KPlugin']['Id'])")
           file="${id}-${TAG#v}.plasmoid"
-          zip -r -q "$file" metadata.json contents LICENSE
+          # The package is metadata.json + contents/ (QML and the radar.py backend
+          # with its contents/code/radar/ package) + LICENSE. tests/ is never added.
+          zip -r -q "$file" metadata.json contents LICENSE -x '*/__pycache__/*' '*.pyc'
+          listing=$(unzip -Z1 "$file")
+          for need in contents/code/radar.py contents/code/radar/__init__.py \
+                      contents/code/radar/query.graphql contents/ui/main.qml; do
+            grep -qx "$need" <<<"$listing" || { echo "::error::$need missing from $file"; exit 1; }
+          done
+          if grep -E '(^|/)(__pycache__/|tests/)|\.pyc$' <<<"$listing"; then
+            echo "::error::$file contains caches or tests"; exit 1
+          fi
           gh release upload "$TAG" "$file" --clobber
