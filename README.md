@@ -58,7 +58,8 @@ theme, colors, fonts, icons and locale.
   `gh pr checkout <n> -R owner/repo`.
 - **Light on the API rate limit.** Every 60 s it asks GitHub's notifications
   endpoint whether anything happened, which costs nothing when nothing did.
-  One GraphQL query (about 21 points) refreshes everything every 3 minutes, or
+  One GraphQL search for the ids, then the details in small parallel batches
+  (about 21 points for 190 items) refreshes everything every 3 minutes, or
   sooner when there is activity on an item it tracks (or a new review request
   or assignment), but never more often than once a minute. Mentions and
   watched threads elsewhere never trigger it. At

@@ -48,8 +48,8 @@ class PollTests(CliTestCase):
             self.assertEqual(set(item), ITEM_KEYS)
         self.assertEqual(by_id(snap)["PR_kwDOAbc123"]["createdAt"], "2026-12-02T09:00:00Z")
         # createdAt is a scalar on the fetched objects: the query document asks for it, the fake's
-        # rateLimit.cost (the recorded 14 points) is unchanged.
-        self.assertEqual(snap["rate"]["lastCost"], 14)
+        # rateLimit.cost (the recorded 14 points) is unchanged; plus 1 point per Hydrate batch of 10 ids.
+        self.assertEqual(snap["rate"]["lastCost"], 14 + 2)
 
     def test_it004_merged_and_deleted(self):
         """IT-004: absent PR with lookup MERGED -> terminal in items; act seen removes it; lookup null -> gone silently."""
@@ -87,14 +87,16 @@ class PollTests(CliTestCase):
         self.assertTrue((env.state_dir / "ghe.acme.io-octocat-42.json").exists())
 
     def test_it016_truncated(self):
-        """IT-016: 260 authored PRs -> paged to 200 (4 GraphQL pages for that alias) and a `truncated` entry."""
+        """IT-016: 260 authored PRs -> paged to 200 (4 GraphQL pages for that alias, then 20 Hydrate batches)
+        and a `truncated` entry."""
         env = self.make_env("scenario_260_authored")
         snap = env.run("poll", "--instance", "42")
         self.assertEqual(snap["truncated"], [{"relation": "authored", "shown": 200, "total": 260}])
         self.assertEqual(snap["counts"]["waiting"], 200)
         graphql = [argv for argv in env.calls() if "graphql" in argv]
-        self.assertEqual(len(graphql), 4)
+        self.assertEqual(len([argv for argv in graphql if "operationName=Hydrate" not in argv]), 4)
         self.assertEqual(len([argv for argv in graphql if "operationName=Page" in argv]), 3)
+        self.assertEqual(len([argv for argv in graphql if "operationName=Hydrate" in argv]), 20)
 
     def test_full_interval_gate(self):
         """A tick before fullInterval elapsed serves the cache with no graphql call (304 check only)."""
@@ -196,7 +198,7 @@ class PollerTests(CliTestCase):
         self.assertEqual((quiet["source"], quiet["notifications"]), ("cache", "200"))
         self.assertEqual(quiet["nextPollAt"], "2026-12-23T18:02:00Z")  # the next check, not a gap-capped full
         self.assertIsNone(env.state_file("github.com-octocat-42.json")["notifications"].get("activityAt"))
-        self.assertEqual(sum("graphql" in argv for argv in env.calls()), 1)
+        self.assertEqual(sum("operationName=Search" in argv for argv in env.calls()), 1)
         for scenario in ("scenario_activity_tracked", "scenario_request_untracked", "scenario_activity_draft"):
             other = self.make_env()
             other.run("poll", "--instance", "42")
@@ -215,7 +217,7 @@ class PollerTests(CliTestCase):
                         RADAR_FAKE_SCENARIO="scenario_activity_silenced", RADAR_NOW="2026-12-23T18:01:00Z")
         self.assertEqual((quiet["source"], quiet["notifications"]), ("cache", "200"))
         self.assertIsNone(env.state_file("github.com-octocat-42.json")["notifications"].get("activityAt"))
-        self.assertEqual(sum("graphql" in argv for argv in env.calls()), 1)
+        self.assertEqual(sum("operationName=Search" in argv for argv in env.calls()), 1)
 
     def test_manual_refresh_minimum(self):
         """--force at most once per 10 s (full.lastManualAt); a refused force is a normal tick."""

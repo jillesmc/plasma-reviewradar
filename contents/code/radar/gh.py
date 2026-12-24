@@ -10,13 +10,17 @@ import json
 import os
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
 CALL_TIMEOUT_S = 20.0
 POLL_DEADLINE_S = 25.0
 QUERY_FILE = Path(__file__).with_name("query.graphql")
-LOOKUP_BATCH = 50
+# Ids per Hydrate or Lookup request. PR fields cost ~0.2 s each on GitHub's side, and a request
+# over ~10 s fails with RESOURCE_LIMITS_EXCEEDED, so batches stay small and run in parallel.
+HYDRATE_BATCH = 10
+HYDRATE_WORKERS = 8
 PAGE_CAP = 200  # nodes per alias (pages of `first: 50`); beyond it the relation is truncated
 
 ALIAS_RELATION = {
@@ -210,9 +214,34 @@ def add_cost(rate: dict | None, more: dict | None) -> dict | None:
     return {**more, "lastCost": cost}
 
 
+def _by_id(host: str, operation: str, ids: list[str], extra: list[tuple[str, str]],
+           deadline: Deadline | None) -> tuple[dict, dict | None]:
+    """`nodes(ids:)` in batches of HYDRATE_BATCH, HYDRATE_WORKERS at a time.
+
+    Returns (id -> raw node or None, rate with summed lastCost). Missing or inaccessible ids map to None.
+    """
+    batches = [ids[i:i + HYDRATE_BATCH] for i in range(0, len(ids), HYDRATE_BATCH)]
+
+    def one(batch):
+        fields = [("ids[]", i) for i in batch] + extra
+        return _graphql(host, operation, fields, deadline, tolerate=("NOT_FOUND", "FORBIDDEN"))
+
+    found: dict = {}
+    rate = None
+    if not batches:
+        return found, rate
+    with ThreadPoolExecutor(max_workers=min(HYDRATE_WORKERS, len(batches))) as pool:
+        for batch, data in zip(batches, pool.map(one, batches)):  # map re-raises the first GhError
+            for item_id, node in zip(batch, data.get("nodes") or [None] * len(batch)):
+                found[item_id] = node if node and node.get("id") else None
+            rate = add_cost(rate, _rate(data))
+    return found, rate
+
+
 def search_all(host: str, queries: dict[str, str], deadline: Deadline | None = None,
                cap: int = PAGE_CAP) -> tuple[dict, dict | None]:
-    """One request with the aliased searches, then `after:` pages per alias up to cap nodes.
+    """One request with the aliased searches (ids only), `after:` pages per alias up to cap
+    nodes, then Hydrate for the fields of every distinct id.
 
     Returns (alias -> {"issueCount", "nodes", "pageInfo"}, rate with summed lastCost).
     """
@@ -231,6 +260,11 @@ def search_all(host: str, queries: dict[str, str], deadline: Deadline | None = N
             found += next_page.get("nodes") or []
             info = next_page.get("pageInfo") or {}
         raw[alias] = {"issueCount": page.get("issueCount") or 0, "nodes": found[:cap], "pageInfo": info}
+    ids = list(dict.fromkeys(n["id"] for page in raw.values() for n in page["nodes"] if n and n.get("id")))
+    full, hydrate_rate = _by_id(host, "Hydrate", ids, [], deadline)
+    rate = add_cost(rate, hydrate_rate)
+    for page in raw.values():  # an id gone between Search and Hydrate (deleted, access lost) is dropped
+        page["nodes"] = [full[n["id"]] for n in page["nodes"] if n and n.get("id") and full.get(n["id"])]
     return raw, rate
 
 
@@ -239,16 +273,7 @@ def nodes(host: str, ids: list[str], login: str, deadline: Deadline | None = Non
 
     Returns (id -> raw node or None, rate). Missing or inaccessible ids map to None.
     """
-    found: dict = {}
-    rate = None
-    for start in range(0, len(ids), LOOKUP_BATCH):
-        batch = ids[start:start + LOOKUP_BATCH]
-        fields = [("ids[]", i) for i in batch] + [("login", login)]
-        data = _graphql(host, "Lookup", fields, deadline, tolerate=("NOT_FOUND", "FORBIDDEN"))
-        for item_id, node in zip(batch, data.get("nodes") or [None] * len(batch)):
-            found[item_id] = node if node and node.get("id") else None
-        rate = _rate(data) or rate
-    return found, rate
+    return _by_id(host, "Lookup", ids, [("login", login)], deadline)
 
 
 def notifications_since(host: str, etag: str | None, deadline: Deadline | None = None) -> tuple[int, str | None, list, int]:

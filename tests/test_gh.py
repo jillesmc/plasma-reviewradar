@@ -138,8 +138,9 @@ class Calls(GhTestCase):
         self.assertTrue(args[i + 1].startswith("query=@") and args[i + 1].endswith("query.graphql"))
         self.assertNotIn("-f", [a for a, b in zip(args, args[1:]) if b.startswith("query=")])
         self.assertTrue(Path(args[i + 1][len("query=@"):]).is_file())
-        self.assertEqual(rate["lastCost"], 14)
+        self.assertEqual(rate["lastCost"], 14 + 2)  # plus one point per Hydrate batch of 10 ids
         self.assertEqual(len(raw["authored"]["nodes"]), 5)
+        self.assertIn("reviewDecision", raw["authored"]["nodes"][0])  # fields come from Hydrate
 
     def test_node_lookup(self):
         """Node lookup returns state plus relations data; missing ids -> None (B-006)."""
@@ -160,7 +161,10 @@ class Calls(GhTestCase):
         self.assertEqual([[a for a in argv if a.startswith("after=")] for argv in pages],
                          [["after=50"], ["after=100"], ["after=150"]])
         self.assertTrue(all("q=" + gh.build_queries()["authored"] in argv for argv in pages))
-        self.assertEqual(rate["lastCost"], 14 + 3)  # every page's cost is summed
+        self.assertEqual(rate["lastCost"], 14 + 3 + 20)  # every page's and Hydrate batch's cost is summed
+        hydrate = [argv for argv in calls if "operationName=Hydrate" in argv]
+        sizes = [sum(a.startswith("ids[]=") for a in argv) for argv in hydrate]
+        self.assertEqual((len(hydrate), max(sizes), sum(sizes)), (20, gh.HYDRATE_BATCH, 200))  # small batches
         fetched = poller.fetch("github.com", "octocat", Settings(), empty_state("github.com", "octocat", "t"),
                                gh.Deadline())
         self.assertEqual(fetched.truncated, [{"relation": "authored", "shown": 200, "total": 260}])
