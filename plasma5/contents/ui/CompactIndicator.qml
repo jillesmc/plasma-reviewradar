@@ -151,7 +151,9 @@ MouseArea {
             anchors.left: indicator.showBadge ? parent.left : undefined
         }
 
-        // Needs-me badge, scaled down so it never exceeds the icon width.
+        // Needs-me badge, scaled down to at most half the icon width and 40 % of its
+        // height so the icon stays visible. KF5's BadgeOverlay sets width/height (its
+        // implicit size is 0); KF6's sets implicitWidth/implicitHeight: take the larger.
         WorkspaceComponents.BadgeOverlay {
             id: badge
             icon: icon
@@ -160,7 +162,10 @@ MouseArea {
             anchors.top: parent.top
             anchors.right: parent.right
             transformOrigin: Item.TopRight
-            scale: implicitWidth > canvas.side * 0.75 ? (canvas.side * 0.75) / implicitWidth : 1
+            readonly property real fullWidth: Math.max(width, implicitWidth)
+            readonly property real fullHeight: Math.max(height, implicitHeight)
+            scale: fullWidth > 0 && fullHeight > 0
+                ? Math.min(1, canvas.side * 0.5 / fullWidth, canvas.side * 0.4 / fullHeight) : 1
         }
 
         SequentialAnimation {
