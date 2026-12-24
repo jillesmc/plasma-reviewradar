@@ -3,16 +3,27 @@
 # (-plasma6 and -plasma5) attached.
 # The test and test-plasma5 jobs must pass before release-please runs, so a red
 # main never opens a release PR, tags a version or attaches a package.
+# Pull requests into main run only test and test-plasma5, with a read-only
+# token; release-please runs only for main itself (push, or a manual run on
+# main). A newer push to a pull request cancels its older run; main runs are
+# never cancelled.
 name: release-please
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
+# Read-only by default; only the release-please job gets write access.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  # One group per pull request; every other run gets a group of its own.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -72,7 +83,11 @@ jobs:
 
   release-please:
     needs: [test, test-plasma5]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - id: release
         uses: googleapis/release-please-action@v5
