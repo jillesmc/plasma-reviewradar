@@ -1,1 +1,29 @@
-{}
+{
+  "contents/ui/CompactIndicator.qml": {
+    "base_sha256": "0ad3db3610513d8af921147344f7a421e937849e20adabe2bfb9fbfc95a362f0"
+  },
+  "contents/ui/ItemMenu.qml": {
+    "base_sha256": "8746c691a2463e86416839d73a823a6fcbb19ce61c0da17bb03b08e4c860c110"
+  },
+  "contents/ui/Notifier.qml": {
+    "base_sha256": "7ac4cf52fc6a531acb695187a52f02421decf6cc22d07a7bcd8c6ce3aad4616e"
+  },
+  "contents/ui/SectionHeader.qml": {
+    "base_sha256": "defef20ffde6004194ff4f271e0ee6c2c03bfc7b2f29c4bf59d2741c7bf9c63b"
+  },
+  "contents/ui/SoundPlayer.qml": {
+    "base_sha256": "979ac93e4ae9e6146fb105c7280f666a0879d74408e60a663a8912d031950f14"
+  },
+  "contents/ui/configGeneral.qml": {
+    "base_sha256": "53a066ad8c65e32a1ff8be3b1b5bb53ebe3dc150506f3cb1af8292e3e90dba22"
+  },
+  "contents/ui/configMuted.qml": {
+    "base_sha256": "17edcd773d02eabf219f758566496dab9f7aa234d69ed16f353bc565026e6c93"
+  },
+  "contents/ui/configNotifications.qml": {
+    "base_sha256": "ddda348cb1ed761b9ba96a653598a0c0532acdfcabe39a959af79f8ac435e47c"
+  },
+  "contents/ui/main.qml": {
+    "base_sha256": "2f981f50075ed0fe219dce200b4dd839c80c7f870976ee1a85fd22796ca829f0"
+  }
+}

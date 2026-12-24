@@ -571,5 +571,86 @@ class RealRepositoryTests(unittest.TestCase):
         self.assertIn("plasma5: check ok", result.stdout)
 
 
+class UpgradePathTests(unittest.TestCase):
+    """E2E-205 / US-104: what the Plasma 5 package writes, the Plasma 6 package reads as is.
+
+    The backend state comes from the built Plasma 5 package's radar.py (as its widget runs it);
+    the next poll by the Plasma 6 radar.py must continue that state (no baseline reset, item
+    actions kept). The settings are KConfig entries of contents/config/main.xml, so both packages
+    must declare the same keys and their settings pages the same cfg_ properties.
+    """
+
+    SETTINGS = json.dumps({"ghHost": "github.com", "includeDrafts": True, "notificationsInterval": 60})
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="plasma5-upgrade-")
+        cls.package = Path(cls.tmp) / "plasma5"
+        result = subprocess.run([sys.executable, str(TOOL), "build", "--out", str(cls.package)], cwd=str(ROOT),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
+        if result.returncode != 0:
+            shutil.rmtree(cls.tmp, True)
+            raise AssertionError(result.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def radar(self, code_dir, state_dir, *args, scenario="scenario_mixed", now=None):
+        env = dict(os.environ, RADAR_GH=str(ROOT / "tests" / "fake_gh.py"), RADAR_STATE_DIR=state_dir,
+                   RADAR_FAKE_SCENARIO=scenario, RADAR_DND="0", PYTHONDONTWRITEBYTECODE="1")
+        env.pop("RADAR_NOW", None)
+        if now:
+            env["RADAR_NOW"] = now
+        result = subprocess.run([sys.executable, str(Path(code_dir) / "radar.py")] + list(args), env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_e2e205_plasma6_continues_plasma5_state(self):
+        state = tempfile.mkdtemp(prefix="plasma5-state-")
+        self.addCleanup(shutil.rmtree, state, True)
+        p5, p6 = self.package / "contents" / "code", ROOT / "contents" / "code"
+        common = ["--host", "github.com", "--instance", "7", "--settings", self.SETTINGS]
+        first = self.radar(p5, state, "poll", *common, now="2026-12-23T18:00:00Z")
+        self.assertTrue(first["events"]["baseline"])
+        muted, snoozed = first["items"][0]["id"], first["items"][1]["id"]
+        self.radar(p5, state, "act", "--host", "github.com", "--instance", "7", "mute", muted,
+                   now="2026-12-23T18:01:00Z")
+        self.radar(p5, state, "act", "--host", "github.com", "--instance", "7", "snooze", snoozed, "--for", "4h",
+                   now="2026-12-23T18:01:00Z")
+        after_p5 = self.radar(p5, state, "state", "--host", "github.com", "--instance", "7")
+
+        # Upgrade: the Plasma 6 package polls the same instance (its first tick after the switch).
+        nxt = self.radar(p6, state, "poll", *common, scenario="scenario_rerequest", now="2026-12-23T18:10:00Z")
+        self.assertIsNone(nxt["error"])
+        self.assertFalse(nxt["events"]["baseline"], "the Plasma 6 package reset the baseline")
+        self.assertGreater(nxt["seq"], first["seq"])
+        self.assertEqual([p["reason"]["code"] for p in nxt["events"]["popups"]], ["review_requested"])
+        self.assertEqual((nxt["counts"]["muted"], nxt["counts"]["snoozed"]), (1, 1))
+        after_p6 = self.radar(p6, state, "state", "--host", "github.com", "--instance", "7")
+        for key in ("muted", "snooze"):
+            self.assertEqual(after_p6["items"][muted if key == "muted" else snoozed][key],
+                             after_p5["items"][muted if key == "muted" else snoozed][key])
+
+    def test_e2e205_same_config_keys(self):
+        import re
+        import xml.etree.ElementTree as ET
+
+        def keys(main_xml):
+            ns = "{http://www.kde.org/standards/kcfg/1.0}"
+            return [e.get("name") for e in ET.parse(str(main_xml)).getroot().iter(ns + "entry")]
+
+        p6_keys = keys(ROOT / "contents" / "config" / "main.xml")
+        self.assertTrue(p6_keys)
+        self.assertEqual(keys(self.package / "contents" / "config" / "main.xml"), p6_keys)
+        cfg = re.compile(r"\bcfg_(\w+?)(?:Default)?\b")
+        for page in ("configGeneral.qml", "configScope.qml", "configNotifications.qml", "configMuted.qml"):
+            p6 = set(cfg.findall((ROOT / "contents" / "ui" / page).read_text(encoding="utf-8")))
+            p5 = set(cfg.findall((self.package / "contents" / "ui" / page).read_text(encoding="utf-8")))
+            self.assertEqual(p5, p6, page)
+            self.assertLessEqual(p6, set(p6_keys), page)
+
+
 if __name__ == "__main__":
     unittest.main()

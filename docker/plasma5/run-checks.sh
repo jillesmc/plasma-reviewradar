@@ -9,7 +9,7 @@
 #   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202)
 #   qmllint  Qt5 qmllint over build/plasma5/contents/ui/*.qml    (IT-203; errors fail)
 #   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; log + screenshot)
-#   config   per-page config smoke test hook                     (IT-205)
+#   config   docker/plasma5/config-smoke.sh: per-page settings test (IT-205)
 #
 # `run-checks.sh STEP...` runs only those steps. Environment:
 #   RC_PACKAGE   package dir for load/config (default build/plasma5)
@@ -154,17 +154,14 @@ step_load() {
 }
 
 step_config() {
-    # IT-205 HOOK (slice S2): Plasma 5.27's plasmoidviewer has no option to open
-    # the applet configuration dialog, so the config pages get a per-page QML
-    # loader smoke test with a stubbed Plasmoid. S2 provides it as an executable
-    # docker/plasma5/config-smoke.sh taking the package dir; it must exit
-    # non-zero on any QML error in any page listed in contents/config/config.qml.
+    # IT-205: Plasma 5.27's plasmoidviewer has no option to open the applet
+    # configuration dialog, so docker/plasma5/config-smoke.sh loads every page
+    # listed in contents/config/config.qml with Qt5 qmltestrunner and stubbed
+    # Plasmoid/configuration modules; it exits non-zero on any QML error.
     say "config: per-page config smoke test ($PACKAGE)"
     local hook=docker/plasma5/config-smoke.sh
-    if [[ ! -x $hook ]]; then
-        echo "run-checks: SKIP config: $hook not provided yet (IT-205 hook, slice S2)"
-        return 0
-    fi
+    [[ -x $hook ]] || fail "$hook is missing or not executable"
+    [[ -f $PACKAGE/metadata.json ]] || fail "no package at $PACKAGE (run the build step)"
     "$hook" "$(readlink -f "$PACKAGE")"
 }
 
