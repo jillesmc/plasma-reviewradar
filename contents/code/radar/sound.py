@@ -1,5 +1,5 @@
-"""Sound source resolution, the `check-sound` probe (file and PATH checks only)
-and the `list-sounds` theme scan.
+"""Sound source resolution, the `check-sound` probe (file and PATH checks, plus a
+read-only look at the system mute) and the `list-sounds` theme scan.
 
 A per-class source is `event:<theme sound id>` or `file:<absolute path>`
 (KConfig sound*Source keys). QML plays the resolved source with
@@ -8,9 +8,11 @@ canberra-gtk-play; the backend only reports a missing file as a warning.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
+import subprocess
 
 from .settings import Settings
 
@@ -46,6 +48,40 @@ def resolve_sound(source: str | None, cls: str = "needs_me") -> tuple[str, str, 
 
 PLAYER = "canberra-gtk-play"
 
+# Lists PipeWire's saved stream settings. Read-only: with a key and a value it would write.
+MUTE_COMMAND = ("pw-metadata", "-n", "route-settings")
+MUTE_TIMEOUT = 2  # seconds
+_MUTE_LINE = re.compile(
+    r"\bkey:'restore\.stream\.Output/Audio\.media\.role:Notification' value:'(.*)' type:'")
+
+
+def notifications_muted() -> bool | None:
+    """Does the system mute its "Notification Sounds"? None when that cannot be told.
+
+    canberra-gtk-play exits 0 even then: PipeWire applies the mute and volume saved for
+    the notification role to its stream. A volume of 0 on every channel counts as muted.
+    PulseAudio has no command that reads its saved state, so the answer there is None,
+    as it is when nothing was ever saved, without pw-metadata, and on any failure.
+    """
+    try:
+        proc = subprocess.run(MUTE_COMMAND, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=MUTE_TIMEOUT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    saved = _MUTE_LINE.findall(proc.stdout) if proc.returncode == 0 else []
+    if not saved:
+        return None
+    try:
+        state = json.loads(saved[-1])
+    except ValueError:
+        return None
+    if not isinstance(state, dict) or not isinstance(state.get("mute"), bool):
+        return None
+    volumes = state.get("volumes", [])
+    if not isinstance(volumes, list) or not all(isinstance(v, (int, float)) for v in volumes):
+        return None
+    return state["mute"] or (bool(volumes) and not any(volumes))
+
 
 def check_sound(file: str | None = None, dnd_on: bool = False) -> dict:
     """`check-sound` output (_dx.md CLI): can sounds play here, and is a custom file usable?
@@ -53,9 +89,12 @@ def check_sound(file: str | None = None, dnd_on: bool = False) -> dict:
     `available`/`player` come from PATH (the settings page disables the sound
     controls without a player); `file`/`fileOk` are added only for --file.
     --event needs no check of its own: theme ids resolve inside the player.
+    `muted` is notifications_muted(): true, false or null (unknown). Only the settings
+    page asks; `poll` never runs this check.
     """
     player = shutil.which(PLAYER)
-    out = {"available": player is not None, "player": os.path.abspath(player) if player else None, "dnd": dnd_on}
+    out = {"available": player is not None, "player": os.path.abspath(player) if player else None, "dnd": dnd_on,
+           "muted": notifications_muted()}
     if file is not None:
         path = os.path.abspath(os.path.expanduser(file)) if file else ""
         out["file"] = path

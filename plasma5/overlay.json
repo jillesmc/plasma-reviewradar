@@ -21,7 +21,7 @@
     "base_sha256": "e642a0f73c503ad1beb0ba044487270369f4e506ad00dc0c5050cb7f61ce832f"
   },
   "contents/ui/configNotifications.qml": {
-    "base_sha256": "8b29f559cadf15d066915f54606ac2f3b39f9f6c458aa4c54479619b665eb17d"
+    "base_sha256": "cb691596ee1f5c7ab5a6369d9f4b086096defe4a8168206297d592470adf1647"
   },
   "contents/ui/main.qml": {
     "base_sha256": "1764014dc90dab85c23599073e05b9a4931a89175c2b1050109fdacda13b6557"

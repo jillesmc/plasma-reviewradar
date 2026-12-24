@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtTest 1.15
+import org.kde.plasma.core 2.0 as PlasmaCore
 import org.kde.plasma.plasmoid 2.0
 
 import "package.js" as Pkg
@@ -210,6 +211,70 @@ TestCase {
         page.test("", "needs_me");
         checkSaveApply("configNotifications.qml", page);
         closePage(page);
+    }
+
+    // Shell commands for the fake pw-metadata (tests/fake_pw_metadata.sh).
+    PlasmaCore.DataSource {
+        id: shell
+        property int finished: 0
+        engine: "executable"
+        onNewData: {
+            disconnectSource(sourceName);
+            finished += 1;
+        }
+    }
+
+    property int shellRuns: 0
+    function sh(command) {
+        shellRuns += 1;
+        shell.connectSource("RUN=" + shellRuns + "; " + command);
+        tryCompare(shell, "finished", shellRuns, 10000);
+    }
+
+    // What the system says from now on: "true", "false" or "unknown", after `delay` seconds.
+    function setSystemMute(mute, delay) {
+        sh("echo " + mute + " " + (delay || 0) + " > \"$FAKE_PW_STATE\"");
+    }
+
+    // IT-305 (US-307): the message shows only for `muted: true`, and Test refreshes it.
+    // Same steps as tests/plasma6/tst_config_notifications.qml.
+    function test_3_notifications_system_mute() {
+        suite.visible = true; // TestCase hides itself, and `visible` of the page's items follows it
+        setSystemMute("true");
+        const page = openPage("configNotifications.qml");
+        const message = findObject(page, o => o.text !== undefined && String(o.text).indexOf("Audio Volume") >= 0
+                                              && o.type !== undefined);
+        verify(message !== null, "configNotifications: no system mute message");
+        const button = findObject(page, o => o.text === "Test" && typeof o.clicked === "function");
+        verify(button !== null, "configNotifications: no Test button");
+        tryCompare(message, "visible", true, 15000);
+        tryCompare(page, "lastAnswer", page.lastCheck, 15000);
+
+        function pressTest() {
+            button.clicked();
+            tryCompare(page, "lastAnswer", page.lastCheck, 15000);
+        }
+        setSystemMute("false");
+        pressTest();
+        compare(message.visible, false);
+        setSystemMute("true");
+        pressTest();
+        compare(message.visible, true);
+        setSystemMute("unknown");
+        pressTest();
+        compare(message.visible, false);
+
+        // Unmute while a check that saw the mute is still running: its late answer is dropped.
+        setSystemMute("true", 1);
+        button.clicked();
+        sh("until [ -e \"$FAKE_PW_STATE.read\" ]; do sleep 0.05; done");
+        setSystemMute("false");
+        pressTest();
+        compare(message.visible, false);
+        wait(1500);
+        compare(message.visible, false);
+        closePage(page);
+        suite.visible = false;
     }
 
     function test_4_muted() {

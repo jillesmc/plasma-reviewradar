@@ -18,12 +18,13 @@ import "configpages.js" as ConfigPages
 // "Custom file…" opens the file dialog in that theme's folder.
 //
 // `radar.py check-sound` runs from this page through its own executable
-// DataSource: once on open (is canberra-gtk-play installed?) and for every
-// custom file (on open, when picked and before each Test), so a missing player
-// disables the sound controls with a reason and a missing file says
-// "File not found". Test plays through the same canberra-gtk-play command line
-// as the widget (command.js soundCommand: a missing file falls back to the
-// class's default theme sound) and ignores Do Not Disturb (ADR-004).
+// DataSource: on open (is canberra-gtk-play installed?), when a custom file is
+// picked and on every Test, so a missing player disables the sound controls with
+// a reason, a missing file says "File not found", and a system that mutes
+// notification sounds is reported instead of a silent Test. Test plays through
+// the same canberra-gtk-play command line as the widget (command.js soundCommand:
+// a missing file falls back to the class's default theme sound) and ignores Do Not
+// Disturb (ADR-004).
 //
 // Every `cfg_<name>` property maps to <entry name="<name>"> in contents/config/main.xml.
 KCM.SimpleKCM {
@@ -53,6 +54,11 @@ KCM.SimpleKCM {
     // Last check-sound answer: null until the first one arrives (controls stay enabled).
     property var soundCheck: null
     readonly property bool soundAvailable: soundCheck === null || soundCheck.available === true
+    // The newest check's `muted`: true, false or null (unknown; nothing is shown).
+    property var soundMuted: null
+    // Checks are numbered, so that a late answer never replaces a newer one.
+    property int lastCheck: 0
+    property int lastAnswer: 0
     // fileOk per absolute path, from check-sound --file.
     property var fileChecks: ({})
     // list-sounds answer: [{id, theme, file, source}] and the theme folder (empty until it arrives).
@@ -60,7 +66,10 @@ KCM.SimpleKCM {
     property string soundFolder: ""
 
     function check(source, cls) {
-        checker.connectSource(ConfigPages.checkSoundCommand(scriptPath, source, cls));
+        // The number also makes each command unique: the engine would answer a repeated
+        // one with the run already in progress, which may predate an unmute.
+        lastCheck += 1;
+        checker.connectSource("RADAR_CHECK=" + lastCheck + " " + ConfigPages.checkSoundCommand(scriptPath, source, cls));
     }
 
     function checkFile(source, cls) {
@@ -69,7 +78,7 @@ KCM.SimpleKCM {
     }
 
     function test(source, cls) {
-        checkFile(source, cls);
+        check(source, cls);
         player.connectSource(Command.soundCommand(source, cls));
     }
 
@@ -112,9 +121,16 @@ KCM.SimpleKCM {
         onNewData: (sourceName, data) => {
             disconnectSource(sourceName); // one-shot
             const result = ConfigPages.parseJson(data);
+            const number = parseInt(sourceName.slice("RADAR_CHECK=".length), 10);
+            const newest = number > page.lastAnswer;
+            if (newest) {
+                page.lastAnswer = number;
+                page.soundMuted = result && typeof result.muted === "boolean" ? result.muted : null;
+            }
             if (!result)
                 return;
-            page.soundCheck = result;
+            if (newest)
+                page.soundCheck = result;
             if (result.file !== undefined) {
                 const checks = Object.assign({}, page.fileChecks);
                 checks[result.file] = result.fileOk === true;
@@ -161,6 +177,15 @@ KCM.SimpleKCM {
             visible: !page.soundAvailable
             type: Kirigami.MessageType.Warning
             text: i18n("Install libcanberra to enable sounds")
+        }
+
+        // Names as in Plasma's volume applet (the same in 5.27 and 6).
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.soundMuted === true
+            type: Kirigami.MessageType.Warning
+            text: i18n("The system mutes notification sounds. "
+                + "Unmute or turn up “Notification Sounds” in the Applications tab of Audio Volume")
         }
 
         SoundGroup {
