@@ -1,4 +1,4 @@
-"""Do Not Disturb reading: qdbus6 (Plasma 6), qdbus fallback (Plasma 5), RADAR_DND override."""
+"""Do Not Disturb reading: qdbus6 (Plasma 6), qdbus / qdbus-qt5 fallback (Plasma 5), RADAR_DND override."""
 
 import os
 import sys
@@ -55,6 +55,22 @@ class Inhibited(unittest.TestCase):
         self.assertEqual(self.calls(), [" ".join(["qdbus", *dnd.ARGS])])
         self.fake("qdbus", "false\n")
         self.assertFalse(dnd.inhibited())
+
+    def test_qdbus_qt5_is_used_when_qdbus6_and_qdbus_are_missing(self):
+        """Fedora/openSUSE name Qt 5's qdbus qdbus-qt5; same property call."""
+        self.fake("qdbus-qt5", "true\n")
+        self.assertTrue(dnd.inhibited())
+        self.assertEqual(self.calls(), [" ".join(["qdbus-qt5", *dnd.ARGS])])
+        self.fake("qdbus-qt5", "false\n")
+        self.assertFalse(dnd.inhibited())
+
+    def test_program_order(self):
+        """qdbus6, then qdbus, then qdbus-qt5: the first installed name answers."""
+        self.assertEqual(dnd.PROGRAMS, ("qdbus6", "qdbus", "qdbus-qt5"))
+        self.fake("qdbus", "true\n")
+        self.fake("qdbus-qt5", "false\n")
+        self.assertTrue(dnd.inhibited())
+        self.assertEqual([c.split()[0] for c in self.calls()], ["qdbus"])
 
     def test_neither_installed_is_not_inhibited(self):
         self.assertFalse(dnd.inhibited())

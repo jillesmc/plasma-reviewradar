@@ -170,15 +170,42 @@ TestCase {
         page.setSource("needs_me", "file:/nonexistent/config-smoke.oga");
         tryVerify(() => page.fileChecks["/nonexistent/config-smoke.oga"] === false, 15000,
                   "configNotifications: check-sound --file never answered");
-        // Custom file dialog opens in the theme folder.
+        // Custom file dialog: Qt.labs.platform when installed, else QtQuick.Dialogs 1.3.
+        // With no custom file it opens in the theme folder.
         page.cfg_soundNeedsMeSource = "";
         page.chooseFile("needs_me");
-        const dialog = findObject(page, o => o.nameFilters !== undefined && o.fileUrl !== undefined);
+        const dialog = page.fileDialog;
         verify(dialog !== null, "configNotifications: no FileDialog");
-        tryVerify(() => dialog.visible, 5000, "configNotifications: file dialog did not open");
+        compare(page.fileDialogPreselects, Pkg.LABS_PLATFORM,
+                "configNotifications: dialog kind (Qt.labs.platform installed: " + Pkg.LABS_PLATFORM + ")");
         compare(String(dialog.folder), "file://" + page.soundFolder);
-        console.log("config-smoke: file dialog opened in " + dialog.folder);
-        dialog.close();
+        const bell = page.soundFolder + "/bell.oga";
+        if (Pkg.LABS_PLATFORM) {
+            // qmltestrunner has no Qt.labs.platform dialog implementation ("No native
+            // FileDialog implementation available"), so the dialog cannot show here; the
+            // folder and file it is asked to open are checked.
+            compare(String(dialog.currentFile), "");
+            console.log("config-smoke: Qt.labs.platform file dialog asked to open " + dialog.folder);
+            dialog.close();
+            // With a custom file: that file preselected, in its folder (as on Plasma 6).
+            page.cfg_soundNeedsMeSource = "file:" + bell;
+            page.chooseFile("needs_me");
+            compare(String(dialog.currentFile), "file://" + bell, "configNotifications: current file preselected");
+            compare(String(dialog.folder), "file://" + page.soundFolder);
+            console.log("config-smoke: Qt.labs.platform file dialog asked to preselect " + dialog.currentFile);
+            dialog.close();
+        } else {
+            // Fallback: the QtQuick.Dialogs 1.3 dialog shows, in the current file's folder.
+            tryVerify(() => dialog.visible, 5000, "configNotifications: fallback file dialog did not open");
+            console.log("config-smoke: QtQuick.Dialogs fallback file dialog opened in " + dialog.folder);
+            dialog.close();
+            page.cfg_soundNeedsMeSource = "file:" + bell;
+            page.chooseFile("needs_me");
+            tryVerify(() => dialog.visible, 5000, "configNotifications: fallback file dialog did not reopen");
+            compare(String(dialog.folder), "file://" + page.soundFolder);
+            dialog.close();
+        }
+        page.cfg_soundNeedsMeSource = Pkg.DEFAULTS.soundNeedsMeSource;
         // Test plays through canberra-gtk-play (detached; no audio device in the container).
         page.test("", "needs_me");
         checkSaveApply("configNotifications.qml", page);

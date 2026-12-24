@@ -127,12 +127,33 @@ def write_text(path, text):
 # --- import rewriting -------------------------------------------------------
 
 
+def version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def version_too_new(module, version):
+    """True when an explicit import version cannot exist on Qt 5 / KF5.
+
+    Major 6 or more is Qt 6 / KF6. For a module the table maps to itself, a version
+    above the table's is also refused (the table holds the Qt 5.15 / KF 5.103 version).
+    """
+    if version_key(version)[0] >= 6:
+        return True
+    target = IMPORT_TABLE.get(module)
+    if target is None:
+        return False
+    target_module, _, target_version = target.partition(" ")
+    return target_module == module and version_key(version) > version_key(target_version)
+
+
 def rewrite_import_line(line, js=False):
     """Rewrite one source line. Returns (new_line, problem); problem is None or (kind, module).
 
-    kind is "unknown" (module not in the table), "forbidden" (no Plasma 5 equivalent) or
-    "unparsed" (an import line this script cannot read). Non-import lines, relative
-    imports and imports that already carry a version come back unchanged.
+    kind is "unknown" (module not in the table), "forbidden" (no Plasma 5 equivalent),
+    "version" (an explicit version Qt 5 does not have: major 6 or more, or above the
+    table's version of that module; module is then "<module> <version>") or "unparsed"
+    (an import line this script cannot read). Non-import lines, relative imports and
+    imports that already carry a Qt 5 version come back unchanged.
     """
     body = line.rstrip("\r\n")
     newline = line[len(body):]
@@ -149,6 +170,9 @@ def rewrite_import_line(line, js=False):
     if module in IMPORT_TABLE and IMPORT_TABLE[module] is None:
         return line, ("forbidden", module)
     if spec.group("version"):
+        version = spec.group("version")
+        if version_too_new(module, version):
+            return line, ("version", "%s %s" % (module, version))
         return line, None
     if module not in IMPORT_TABLE:
         return line, ("unknown", module)
@@ -173,6 +197,9 @@ def rewrite_imports(text, rel, js=False):
         if kind == "unknown":
             errors.append("unknown import '%s' at %s (add it to the import table or give the file a variant)"
                           % (module, where))
+        elif kind == "version":
+            errors.append("import '%s' at %s has no Plasma 5 version (drop the version to use the "
+                          "import table, or give the file a variant in plasma5/)" % (module, where))
         elif kind == "forbidden":
             errors.append("import '%s' at %s has no Plasma 5 equivalent (give the file a variant in plasma5/)"
                           % (module, where))

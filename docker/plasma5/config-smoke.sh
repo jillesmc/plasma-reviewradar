@@ -19,7 +19,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/state" "$tmp/runtime"
 chmod 700 "$tmp/runtime"
-cp -r "$HERE/config-smoke/." "$tmp/"
+cp -R "$HERE/config-smoke/." "$tmp/"
 
 export HOME=$tmp/home XDG_RUNTIME_DIR=$tmp/runtime XDG_CONFIG_HOME=$tmp/home/.config \
     XDG_DATA_HOME=$tmp/home/.local/share XDG_CACHE_HOME=$tmp/home/.cache \
@@ -34,10 +34,18 @@ python3 "$radar" poll --host github.com --instance 1 --force >"$tmp/poll.json" 2
 muted=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["items"][0]["id"])' "$tmp/poll.json")
 python3 "$radar" act --host github.com --instance 1 mute "$muted" >/dev/null 2>&1
 
-# package.js: package URL, main.xml defaults (typed) and the muted item id.
-python3 - "$PKG" "$muted" >"$tmp/package.js" <<'EOF'
+# Is Qt.labs.platform installed (qml-module-qt-labs-platform, only a Recommends on
+# Debian 12)? Without it the Notifications page falls back to QtQuick.Dialogs 1.3.
+labs=false
+IFS=: read -ra qml_dirs <<<"${QML2_IMPORT_PATH:-}"
+for dir in "${qml_dirs[@]}" /usr/lib/*/qt5/qml /usr/lib/qt5/qml; do
+    [[ -f $dir/Qt/labs/platform/qmldir ]] && labs=true
+done
+
+# package.js: package URL, main.xml defaults (typed), the muted item id and $labs.
+python3 - "$PKG" "$muted" "$labs" >"$tmp/package.js" <<'EOF'
 import json, sys, xml.etree.ElementTree as ET
-pkg, muted = sys.argv[1], sys.argv[2]
+pkg, muted, labs = sys.argv[1], sys.argv[2], sys.argv[3] == "true"
 ns = {"k": "http://www.kde.org/standards/kcfg/1.0"}
 defaults = {}
 for entry in ET.parse(pkg + "/contents/config/main.xml").getroot().iterfind(".//k:entry", ns):
@@ -57,6 +65,7 @@ print(".pragma library")
 print("var PACKAGE = %s;" % json.dumps("file://" + pkg))
 print("var DEFAULTS = %s;" % json.dumps(defaults))
 print("var MUTED_ID = %s;" % json.dumps(muted))
+print("var LABS_PLATFORM = %s;" % json.dumps(labs))
 EOF
 
 rc=0

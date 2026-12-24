@@ -243,6 +243,30 @@ class ImportRewriteTests(unittest.TestCase):
                 self.assertIn("has no Plasma 5 equivalent", errors[0])
                 self.assertIn("contents/ui/S.qml:1", errors[0])
 
+    def test_qt6_versioned_import_names_file_and_line(self):
+        """R1-005: an explicit version Qt 5 cannot have (major >= 6, or above the table's) -> file:line."""
+        for line, shown in (("import QtQuick.Controls 6.5", "QtQuick.Controls 6.5"),
+                            ("import org.kde.foo 6.0 as Foo", "org.kde.foo 6.0"),
+                            ("import QtQuick 2.16", "QtQuick 2.16"),
+                            ("import org.kde.kirigami 2.21 as Kirigami", "org.kde.kirigami 2.21")):
+            with self.subTest(line=line):
+                text, errors = plasma5.rewrite_imports("// x\n" + line + "\n", "contents/ui/S.qml")
+                self.assertEqual(text, "// x\n" + line + "\n")
+                self.assertEqual(errors, ["import '%s' at contents/ui/S.qml:2 has no Plasma 5 version (drop the "
+                                          "version to use the import table, or give the file a variant in plasma5/)"
+                                          % shown])
+        js = '.pragma library\n.import QtQuick.LocalStorage 6.2 as Sql\n'
+        _text, errors = plasma5.rewrite_imports(js, "contents/ui/s.js", js=True)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("'QtQuick.LocalStorage 6.2' at contents/ui/s.js:2", errors[0])
+
+    def test_qt5_versioned_imports_still_pass(self):
+        """R1-005 / UT-202: Qt 5 versions at or below the table's, and modules outside it, stay accepted."""
+        source = ("import QtQuick 2.15\nimport QtQuick 2.0\nimport QtQuick.Dialogs 1.3\n"
+                  "import org.kde.plasma.components 2.0 as PlasmaComponents2\nimport Qt.labs.platform 1.1\n"
+                  "import org.kde.kcmutils 1.0\nimport org.kde.foo 5.9\n")
+        self.assertEqual(self.rewrite(source), (source, []))
+
     def test_unparsed_import_line_fails(self):
         """An import line the script cannot read fails instead of passing through silently."""
         _text, errors = plasma5.rewrite_imports("import QtQuick 2 15 as\n", "contents/ui/S.qml")
@@ -250,6 +274,16 @@ class ImportRewriteTests(unittest.TestCase):
 
 
 class BuildTests(ToolTestCase):
+    def test_qt6_versioned_import_fails_the_build(self):
+        """R1-005: `import QtQuick.Controls 6.5` in a shared file -> exit 1 with file:line; no package."""
+        tree = self.tree()
+        tree.write("contents/ui/Bar.qml", "import QtQuick\nimport QtQuick.Controls 6.5 as QQC2\n\nItem {}\n")
+        result = tree.run("build")
+        self.assertExit(result, 1)
+        self.assertIn("plasma5: import 'QtQuick.Controls 6.5' at contents/ui/Bar.qml:2 has no Plasma 5 version",
+                      result.stderr)
+        self.assertFalse(tree.path("build/plasma5").exists())
+
     def test_ut203_unknown_import_fails_the_build(self):
         """UT-203: `import org.kde.foo` in a synthetic file -> exit 1, message names file:line; no package."""
         tree = self.tree()

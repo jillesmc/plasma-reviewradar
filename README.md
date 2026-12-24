@@ -83,6 +83,7 @@ GitHub Enterprise server.
 | Release file | `…-plasma6.plasmoid` | `…-plasma5.plasmoid` |
 | Backend | `python3` 3.7 or newer (standard library) and `gh` | the same |
 | Sounds (optional) | libcanberra's `canberra-gtk-play` | the same |
+| Sound file dialog | included in Qt 6 | `qml-module-qt-labs-platform` (Debian name; only a recommended package of Plasma there). Without it, the custom sound dialog still works but cannot preselect the current file |
 
 The Plasma 5 package is tested on Debian 12 (Python 3.11). Kubuntu 24.04 and
 openSUSE Leap 15.6 also ship Plasma 5.27 but are not tested. The default
@@ -94,8 +95,8 @@ there must be a newer version.
   `gh auth login` (check with `gh auth status`). The widget uses its active
   account for the configured host.
 - Python 3 (standard library only).
-- `qdbus6` (Qt 6 tools), or `qdbus` (Qt 5) on Plasma 5, used to read the Do Not
-  Disturb state.
+- `qdbus6` (Qt 6 tools), or Qt 5's `qdbus` (`qdbus-qt5` on Fedora and
+  openSUSE) on Plasma 5, used to read the Do Not Disturb state.
 - Optional: libcanberra's `canberra-gtk-play` for sounds. Without it, sound
   is off and the settings page says why.
 <!-- /pw:requirements -->

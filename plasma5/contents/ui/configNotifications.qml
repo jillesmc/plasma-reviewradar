@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls as QQC2
-import QtQuick.Dialogs as QtDialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
@@ -29,10 +28,15 @@ import "configpages.js" as ConfigPages
 //
 // Plasma 5.27 variant (plasma5/overlay.json): the executable engine is
 // PlasmaCore.DataSource (Plasma5Support does not exist on Plasma 5), and the
-// file dialog is QtQuick.Dialogs 1.3 (`folder`/`fileUrl`, `selectExisting`
-// instead of Qt 6 `currentFolder`/`selectedFile`, `fileMode`). It has no way to
-// preselect a file, so it opens in the current file's folder (set again after
-// open(): the first open ignores a folder set before it). Qt 5.15 fails to
+// file dialog is the Qt.labs.platform 1.1 FileDialog (`currentFile`/`folder`/
+// `file` instead of Qt 6 QtQuick.Dialogs `selectedFile`/`currentFolder`): it
+// preselects the current custom file and opens in its folder, as on Plasma 6;
+// both are set again after open() for the Qt widget fallback dialog. The dialog
+// is created at run time (createFileDialog): Qt.labs.platform is only a
+// Recommends on Debian 12, and a failed import would stop the whole page from
+// loading. Without it the page falls back to QtQuick.Dialogs 1.3, which cannot
+// preselect a file and only opens in the folder (set again after open(): its
+// first open ignores a folder set before it). Qt 5.15 fails to
 // compile a `const` local in SoundGroup's onActivated handler ("Identifier
 // option has already been declared"; inline component used three times), so
 // that local is a `var`. Qt 5.15 inline components do not see the file's JS
@@ -73,6 +77,10 @@ KCM.SimpleKCM {
     // list-sounds answer: [{id, theme, file, source}] and the theme folder (empty until it arrives).
     property var themeSounds: []
     property string soundFolder: ""
+    // The custom-file dialog, made by createFileDialog() on first use; fileDialogPreselects
+    // is true for the Qt.labs.platform dialog, false for the QtQuick.Dialogs 1.3 fallback.
+    property var fileDialog: null
+    property bool fileDialogPreselects: false
     // The JS imports, for SoundGroup (Qt 5.15 inline components cannot see them).
     readonly property var configPages: ConfigPages
     readonly property var labels: Labels
@@ -101,14 +109,45 @@ KCM.SimpleKCM {
         checkFile(source, cls);
     }
 
+    function createFileDialog() {
+        try {
+            fileDialog = Qt.createQmlObject('import Qt.labs.platform 1.1 as Platform\n'
+                + 'Platform.FileDialog { property string cls: "needs_me"; fileMode: Platform.FileDialog.OpenFile }',
+                page, "configNotifications-labs-file-dialog");
+            fileDialogPreselects = true;
+        } catch (e) {
+            fileDialog = Qt.createQmlObject('import QtQuick.Dialogs 1.3 as QtDialogs\n'
+                + 'QtDialogs.FileDialog { property string cls: "needs_me"; selectExisting: true; '
+                + 'selectMultiple: false; selectFolder: false }',
+                page, "configNotifications-file-dialog");
+            fileDialogPreselects = false;
+        }
+        fileDialog.title = i18n("Choose a sound file");
+        fileDialog.nameFilters = [i18n("Sound files (*.oga *.ogg *.wav *.flac)"), i18n("All files (*)")];
+        fileDialog.accepted.connect(() => page.setSource(fileDialog.cls, ConfigPages.fileSource(
+            ConfigPages.localPath(fileDialogPreselects ? fileDialog.file : fileDialog.fileUrl))));
+    }
+
+    function aimFileDialog(file, folder) {
+        if (fileDialogPreselects)
+            fileDialog.currentFile = file;
+        fileDialog.folder = folder;
+    }
+
     function chooseFile(cls) {
+        if (!fileDialog)
+            createFileDialog();
         fileDialog.cls = cls;
+        const current = ConfigPages.parseSource(cls === "needs_me" ? cfg_soundNeedsMeSource
+            : (cls === "changed" ? cfg_soundChangedSource : cfg_soundWaitingSource), cls);
+        const file = current.kind === "file" ? "file://" + current.value : "";
         const folder = ConfigPages.dialogFolder(cls === "needs_me" ? cfg_soundNeedsMeSource
             : (cls === "changed" ? cfg_soundChangedSource : cfg_soundWaitingSource), cls, soundFolder);
-        fileDialog.folder = folder;
+        aimFileDialog(file, folder);
         fileDialog.open();
-        // The Qt 5 widget dialog is created by the first open() and ignores a folder set before it.
-        fileDialog.folder = folder;
+        // The Qt widget dialogs are created by the first open() and ignore a file or folder set
+        // before it. The folder goes last: the KDE dialog navigates away when currentFile is "".
+        aimFileDialog(file, folder);
     }
 
     Component.onCompleted: {
@@ -157,17 +196,6 @@ KCM.SimpleKCM {
         engine: "executable"
         connectedSources: []
         onNewData: sourceName => disconnectSource(sourceName) // one-shot; the player runs detached
-    }
-
-    QtDialogs.FileDialog {
-        id: fileDialog
-        property string cls: "needs_me"
-        title: i18n("Choose a sound file")
-        selectExisting: true
-        selectMultiple: false
-        selectFolder: false
-        nameFilters: [i18n("Sound files (*.oga *.ogg *.wav *.flac)"), i18n("All files (*)")]
-        onAccepted: page.setSource(cls, ConfigPages.fileSource(ConfigPages.localPath(fileUrl)))
     }
 
     ColumnLayout {

@@ -1,7 +1,8 @@
 """The only module that runs qdbus. RADAR_DND=1/0 forces the reading.
 
-Plasma 6 ships qdbus6; Plasma 5 desktops ship only Qt 5's qdbus. qdbus6 is tried
-first; qdbus only when qdbus6 is not installed.
+Plasma 6 ships qdbus6; Plasma 5 desktops ship only Qt 5's qdbus, which Fedora and
+openSUSE name qdbus-qt5. qdbus6 is tried first, then qdbus, then qdbus-qt5; a name
+is tried only when the ones before it are not installed.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import os
 import subprocess
 
-PROGRAMS = ("qdbus6", "qdbus")
+PROGRAMS = ("qdbus6", "qdbus", "qdbus-qt5")
 ARGS = [
     "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
     "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Notifications", "Inhibited",
