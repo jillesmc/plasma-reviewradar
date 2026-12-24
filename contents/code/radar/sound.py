@@ -62,6 +62,9 @@ def notifications_muted() -> bool | None:
     the notification role to its stream. A volume of 0 on every channel counts as muted.
     PulseAudio has no command that reads its saved state, so the answer there is None,
     as it is when nothing was ever saved, without pw-metadata, and on any failure.
+
+    Known limit: this is the state saved for the Notification role. It can differ from what
+    is applied if another tool unmutes the stream directly or restore-props is off.
     """
     try:
         proc = subprocess.run(MUTE_COMMAND, capture_output=True, encoding="utf-8", errors="replace",

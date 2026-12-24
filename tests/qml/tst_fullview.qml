@@ -244,6 +244,85 @@ TestCase {
         compare(list.currentIndex, 2);
     }
 
+    // R1-01: when the selected row leaves, the selection is the next item, else the
+    // previous one, else none; never a header, where Enter would do nothing.
+    function test_it303_selection_moves_to_an_item() {
+        const n1 = it("N1", "needs_me", "acme/api"), n2 = it("N2", "needs_me", "acme/api");
+        const w1 = it("W1", "waiting", "acme/api"), w2 = it("W2", "waiting", "acme/api");
+        host.items = [n1, n2, w1, w2];
+        tryVerify(() => list.count === 6 && row(5) !== null);
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Down);
+        compare(list.currentIndex, 2);                         // N2, the last of its group
+        host.items = [n1, w1, w2];
+        tryVerify(() => row(3) && row(3).highlighted);         // W1, past the next header
+        compare(list.currentIndex, 3);
+        keyClick(Qt.Key_Return);
+        compare(host.opened, ["W1"]);
+        keyClick(Qt.Key_Down);
+        host.items = [n1];                                     // the whole group goes away
+        tryVerify(() => row(1) && row(1).highlighted);
+        keyClick(Qt.Key_Return);
+        compare(host.opened, ["W1", "N1"]);
+        host.items = [];
+        wait(50);
+        compare(list.currentIndex, -1);
+    }
+
+    function test_it303_selection_after_mouse_collapse() {
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Down);                                 // N1
+        mouseClick(row(0));
+        tryVerify(() => row(2) && row(2).highlighted);         // W1
+        compare(list.currentIndex, 2);
+        keyClick(Qt.Key_Return);
+        compare(host.opened, ["W1"]);
+        mouseClick(row(1));                                    // nothing left to select
+        wait(50);
+        compare(list.count, 2);
+        compare(list.currentIndex, -1);
+    }
+
+    function test_it303_emptied_list_fills_without_selection() {
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        host.items = [];
+        wait(50);
+        host.items = items(3);
+        tryVerify(() => row(0) !== null);
+        wait(50);
+        compare(list.currentIndex, -1);
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Tab);
+        verify(row(0).activeFocus);                            // the first header is not skipped
+    }
+
+    function test_it303_selection_moves_without_taking_focus() {
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Down);                                 // N1
+        verify(host.view.focusSearch(""));
+        const search = host.activeFocusItem;
+        host.items = items(3).slice(1);
+        wait(50);
+        compare(list.currentIndex, 1);                         // W1
+        verify(host.activeFocusItem === search);
+        // A header that has the focus keeps it, and no row becomes current.
+        list.currentIndex = -1;
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Tab);
+        const header = row(0);
+        verify(header.activeFocus);
+        host.items = items(2).slice(1);
+        wait(50);
+        verify(row(0) === header && header.activeFocus);
+        compare(list.currentIndex, -1);
+        keyClick(Qt.Key_Space);
+        wait(50);
+        verify(header.activeFocus);
+        compare(list.currentIndex, -1);
+    }
+
     function test_it302_all_collapsed_shows_no_placeholder() {
         mouseClick(row(2));
         mouseClick(row(0));
@@ -254,6 +333,39 @@ TestCase {
         compare(host.view.placeholderState, "");
         host.searchText = "nothing matches this";
         compare(host.view.placeholderState, "no_matches");
+    }
+
+    function inView(index) {
+        const slot = list.itemAtIndex(index);
+        return slot !== null && slot.y >= list.contentY - 1 && slot.y + slot.height <= list.contentY + list.height + 1;
+    }
+
+    // R1-05: the selection moves on, but the list stays where the user scrolled to.
+    function test_it303_selection_moves_without_scrolling() {
+        host.items = items(30);
+        tryCompare(list, "count", 34);
+        list.forceActiveFocus();
+        keyClick(Qt.Key_Down);                                 // N1, the only one of its group
+        list.positionViewAtIndex(20, ListView.Beginning);
+        wait(50);
+        const top = row(20), y = top.mapToItem(null, 0, 0).y;
+        compare(top.item.id, "W18");
+        host.items = items(30).slice(1);
+        wait(400);                                             // remove transition, or a scroll
+        compare(list.currentIndex, 1);                         // W1
+        verify(row(18) === top);
+        compare(top.mapToItem(null, 0, 0).y, y);
+        // The arrow keys bring the selected row into view, from there and all the way.
+        verify(!inView(1));
+        for (const key of [Qt.Key_Down, Qt.Key_Up]) {
+            for (let i = 0; i < 28; ++i) {
+                const before = list.currentIndex;
+                keyClick(key);
+                compare(list.currentIndex, before + (key === Qt.Key_Down ? 1 : -1));
+                verify(inView(list.currentIndex), "row " + list.currentIndex + " is out of view");
+                verify(row(list.currentIndex).highlighted);
+            }
+        }
     }
 
     function test_it303_refresh_keeps_rows_scroll_and_current() {

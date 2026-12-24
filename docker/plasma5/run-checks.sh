@@ -140,7 +140,7 @@ PY
 
 # One bounded plasmoidviewer run: $1 pass name, $2 package dir, $3 fake_gh
 # scenario, rest viewer options. Fresh HOME/state per run; fails on any QML
-# message from the widget.
+# message from the widget. The applet config it wrote is kept as $base.appletsrc.
 load_pass() {
     local name=$1 pkg=$2 scenario=$3 id
     shift 3
@@ -151,7 +151,7 @@ load_pass() {
     tmp=$(mktemp -d)
     mkdir -p "$tmp/home" "$tmp/state" "$tmp/runtime"
     chmod 700 "$tmp/runtime"
-    rm -f "$viewer_log" "$shot"
+    rm -f "$viewer_log" "$shot" "$OUT/$base.appletsrc"
     env HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime" \
         XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
         XDG_CACHE_HOME="$tmp/home/.cache" \
@@ -161,6 +161,7 @@ load_pass() {
         xvfb-run -a -s "-screen 0 1280x900x24" \
         dbus-run-session -- \
         "$ROOT/docker/plasma5/run-checks.sh" __viewer "$viewer_log" "$shot" -a "$pkg" "$@" || rc=$?
+    cp "$tmp/home/.config/plasmoidviewer-appletsrc" "$OUT/$base.appletsrc" 2>/dev/null || true
     rm -rf "$tmp"
 
     echo "--- $base.log"
@@ -201,9 +202,13 @@ step_load() {
     # tooltip bindings and the setAction context actions.
     load_pass panel "$pkg" "$SCENARIO" -f horizontal -l topedge -s 1000x700
     variants=$(mktemp -d)
-    # Three grouping levels (popup-grouping IT-304): nested header rows.
-    config_variant "$pkg" "$variants/grouped" groupBy=repo,status,type
+    # Three grouping levels (popup-grouping IT-304): nested header rows. It also starts
+    # with a section collapsed by an older version, which main.qml imports once.
+    config_variant "$pkg" "$variants/grouped" groupBy=repo,status,type collapsedSections=waiting
     load_pass grouped "$variants/grouped" "$SCENARIO" -s 1200x850
+    local written=$OUT/plasmoidviewer-grouped.appletsrc
+    grep -qx 'collapsedGroups=status:waiting' "$written" && grep -qx 'collapsedSections=' "$written" \
+        || fail "load test (grouped): collapsedSections was not imported: $(grep -s '^collapsed' "$written" || echo 'no keys written')"
     # Popup states whose height bindings read layouts with wrapping text (Qt 5.15
     # reports binding loops there that the default state does not show): a
     # type filter that hides items (the "N hidden by filters" banner over

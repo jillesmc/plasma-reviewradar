@@ -139,7 +139,12 @@ PlasmaExtras.Representation {
     function updateRows() {
         const grouping = filterView.groupBy.join(",");
         if (grouping === rowsGrouping) {
+            // The view would keep the index of a row that leaves, which can be a header
+            // then. This moves the selection, not the keyboard focus. It is set even when
+            // unchanged: with -1 a refilled list does not select its first row (a header).
+            const selected = Rows.selectionAfter(rows, list.currentIndex, filterView.entries);
             Rows.sync(rows, filterView.entries);
+            list.currentIndex = selected;
             return;
         }
         rowsGrouping = grouping;
@@ -570,6 +575,12 @@ PlasmaExtras.Representation {
                 focus: true
                 activeFocusOnTab: true
                 currentIndex: -1
+                // selectRow() scrolls to the row the user picks. A selection that moves
+                // because its row left must not scroll the list, so any position is in the
+                // range (highlightFollowsCurrentItem: false still scrolls on Qt 5.15).
+                highlightRangeMode: ListView.ApplyRange
+                preferredHighlightBegin: -1e6
+                preferredHighlightEnd: 1e6
                 keyNavigationEnabled: false
                 boundsBehavior: Flickable.StopAtBounds
                 topMargin: Kirigami.Units.smallSpacing
