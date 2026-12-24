@@ -2,7 +2,8 @@
 
 Tracks your GitHub pull requests, review requests and issues, and tells you what needs you
 
-A KDE Plasma 6 widget. It follows your system theme, colors, fonts, icons and locale.
+A KDE Plasma 6 widget, also packaged for Plasma 5.27. It follows your system
+theme, colors, fonts, icons and locale.
 
 <!-- pw:screenshots -->
 | Light theme | Dark theme |
@@ -75,7 +76,19 @@ GitHub Enterprise server.
 
 ## Requirements
 
-- KDE Plasma 6
+| | Plasma 6 | Plasma 5 |
+| --- | --- | --- |
+| Plasma | 6.x | 5.27 |
+| Frameworks, Qt | KF6, Qt 6 | KF5 5.103 or newer (as in Debian 12), Qt 5.15 |
+| Release file | `…-plasma6.plasmoid` | `…-plasma5.plasmoid` |
+| Backend | `python3` 3.7 or newer (standard library) and `gh` | the same |
+| Sounds (optional) | libcanberra's `canberra-gtk-play` | the same |
+
+The Plasma 5 package is tested on Debian 12 (Python 3.11). Kubuntu 24.04 and
+openSUSE Leap 15.6 also ship Plasma 5.27 but are not tested. The default
+`python3` on Leap 15.6 is 3.6, which is too old for the backend, so `python3`
+there must be a newer version.
+
 <!-- pw:requirements -->
 - [GitHub CLI](https://cli.github.com/) (`gh`) 2.40 or newer, logged in:
   `gh auth login` (check with `gh auth status`). The widget uses its active
@@ -88,12 +101,27 @@ GitHub Enterprise server.
 
 ## Installation
 
-From a release:
+### Which file do I download?
 
-1. Download the latest `.plasmoid` file from [Releases](https://github.com/jillesmc/plasma-reviewradar/releases).
+Releases after v0.1.0 have two files. Check your Plasma version with
+`plasmashell --version`:
+
+- Plasma 6 → `com.jilles.reviewradar-X.Y.Z-plasma6.plasmoid`
+- Plasma 5.27 → `com.jilles.reviewradar-X.Y.Z-plasma5.plasmoid`
+
+v0.1.0 came out before the split: its only file,
+`com.jilles.reviewradar-0.1.0.plasmoid`, is the Plasma 6 package.
+
+Both packages have the same plugin id and version, and they share settings and
+item state. If you upgrade your desktop from Plasma 5 to Plasma 6, install the
+`-plasma6` file and everything carries over.
+
+### Plasma 6
+
+1. Download the latest `-plasma6.plasmoid` file from [Releases](https://github.com/jillesmc/plasma-reviewradar/releases).
 2. Install it:
    ```sh
-   kpackagetool6 -t Plasma/Applet -i com.jilles.reviewradar-*.plasmoid
+   kpackagetool6 -t Plasma/Applet -i com.jilles.reviewradar-*-plasma6.plasmoid
    ```
    Or use *Add Widgets… → Get New → Install Widget From Local File…*.
 3. Right-click your panel or desktop → *Add Widgets…* → search for **Review Radar**.
@@ -108,6 +136,26 @@ kpackagetool6 -t Plasma/Applet -i plasma-reviewradar
 To upgrade, use `kpackagetool6 -t Plasma/Applet -u <path>`. Then run
 `systemctl --user restart plasma-plasmashell` so running instances reload.
 
+### Plasma 5.27
+
+1. Download the latest `-plasma5.plasmoid` file from [Releases](https://github.com/jillesmc/plasma-reviewradar/releases).
+2. Install it:
+   ```sh
+   kpackagetool5 -t Plasma/Applet -i com.jilles.reviewradar-*-plasma5.plasmoid
+   ```
+3. Right-click your panel or desktop → *Add Widgets…* → search for **Review Radar**.
+
+To upgrade, use `kpackagetool5 -t Plasma/Applet -u <file>`, then restart
+plasmashell as above. From source, build the package first
+(`python3 tools/plasma5.py build`) and install `build/plasma5`.
+
+![Review Radar on Plasma 5.27](docs/screenshots/plasma5-full.png)
+
+Known Plasma 5 gap: **Do Not Disturb is not detected.** The backend reads it
+with `qdbus6`, which Plasma 5 systems do not have (Debian 12 only ships Qt 5's
+`qdbus`). Sounds still play while Do Not Disturb is on. Plasma still holds back
+the notification popups.
+
 ## Development
 
 The widget is plain QML. The backend (`contents/code/radar.py` and the
@@ -119,7 +167,7 @@ plasmoidviewer -a .          # preview (from plasma-sdk)
 journalctl --user -f -t plasmashell
 ```
 
-Run the tests:
+Run the tests (they need Python 3.9 or newer):
 
 ```sh
 python3 -m unittest discover -s tests          # backend (unit + CLI integration)
@@ -141,10 +189,41 @@ The backend is also a CLI that prints JSON, for example
 `python3 contents/code/radar.py poll --dry-run` shows what the widget would
 display.
 
+### Plasma 5 package
+
+The Plasma 6 code in `contents/` is the source of truth. `tools/plasma5.py`
+builds the Plasma 5 package in `build/plasma5/`: it copies `contents/`, adds
+versions to the QML imports, generates Plasma 5 metadata and swaps in the
+Plasma 5 variants from `plasma5/contents/` for the few files whose API differs.
+
+After you change a file listed in `plasma5/overlay.json`, update its variant in
+`plasma5/` and record the review:
+
+```sh
+python3 tools/plasma5.py rebase contents/ui/main.qml
+```
+
+Until then `python3 tools/plasma5.py check` (and CI) fails with a hint. Files
+without a variant need no extra work.
+
+Run the Plasma 5 checks locally in a Debian 12 container (Python suites,
+package build, QML tests on Qt 5.15, `qmllint`, a `plasmoidviewer` load test
+with fixtures and a settings page smoke test). The log and a screenshot go to
+`build/plasma5-check/`:
+
+```sh
+docker build -t reviewradar-plasma5 docker/plasma5
+docker run --rm -v "$PWD":/src -w /src reviewradar-plasma5 docker/plasma5/run-checks.sh
+```
+
+### Releases
+
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 [release-please](https://github.com/googleapis/release-please) opens a release
 PR. Merging it tags the version, updates `CHANGELOG.md` and `metadata.json`,
-and attaches the `.plasmoid` to the GitHub Release.
+and attaches both `.plasmoid` files to the GitHub Release.
+`tools/package-release.sh X.Y.Z` builds and checks them, and you can run it
+locally as a dry run (output in `build/release/`).
 
 ## License
 

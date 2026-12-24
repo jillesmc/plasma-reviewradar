@@ -8,14 +8,15 @@
 #   build    python3 tools/plasma5.py build                      (-> build/plasma5)
 #   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202)
 #   qmllint  Qt5 qmllint over build/plasma5/contents/ui/*.qml    (IT-203; errors fail)
-#   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; log + screenshot)
+#   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; desktop and panel
+#            form factor, a log + screenshot each)
 #   config   docker/plasma5/config-smoke.sh: per-page settings test (IT-205)
 #
 # `run-checks.sh STEP...` runs only those steps. Environment:
 #   RC_PACKAGE   package dir for load/config (default build/plasma5)
 #   RC_SCENARIO  RADAR_FAKE_SCENARIO for the load test (default scenario_mixed)
 #   RC_SECONDS   load test duration in seconds (default 20)
-# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer.log, plasmoidviewer.png).
+# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer{,-panel}.{log,png}).
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")/../.."
@@ -30,8 +31,9 @@ ALL_STEPS=(unit build qmltest qmllint load config)
 # Internal: runs inside xvfb-run + dbus-run-session (see step_load), so
 # D-Bus-activated services (kactivitymanagerd) see the Xvfb display.
 if [[ ${1:-} == __viewer ]]; then
-    pkg=$2 log=$3 shot=$4
-    plasmoidviewer -a "$pkg" -s 1200x850 >"$log" 2>&1 &
+    log=$2 shot=$3
+    shift 3
+    plasmoidviewer "$@" >"$log" 2>&1 &
     pid=$!
     # Wait up to SECONDS_TO_RUN, returning early if the viewer dies.
     timeout "$SECONDS_TO_RUN" tail --pid="$pid" -f /dev/null || true
@@ -107,20 +109,19 @@ step_qmllint() {
     ((rc == 0)) || fail "qmllint reported errors"
 }
 
-step_load() {
-    say "load: plasmoidviewer -a $PACKAGE (scenario $SCENARIO, ${SECONDS_TO_RUN}s)"
-    [[ -f $PACKAGE/metadata.json ]] || {
-        [[ $PACKAGE != build/plasma5 ]] || need_plasma5_tool load
-        fail "no package at $PACKAGE (run the build step)"
-    }
-    local pkg tmp viewer_log=$OUT/plasmoidviewer.log shot=$OUT/plasmoidviewer.png
-    pkg=$(readlink -f "$PACKAGE")
+# One bounded plasmoidviewer run: $1 pass name, $2 package dir, rest viewer options.
+# Fresh HOME/state per run; fails on any QML message from the widget.
+load_pass() {
+    local name=$1 pkg=$2 id
+    shift 2
+    local base=plasmoidviewer
+    [[ $name == desktop ]] || base=plasmoidviewer-$name
+    local viewer_log=$OUT/$base.log shot=$OUT/$base.png tmp rc=0
+    echo "load ($name): plasmoidviewer -a ${pkg#"$ROOT"/} $*"
     tmp=$(mktemp -d)
     mkdir -p "$tmp/home" "$tmp/state" "$tmp/runtime"
     chmod 700 "$tmp/runtime"
     rm -f "$viewer_log" "$shot"
-
-    local rc=0
     env HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime" \
         XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
         XDG_CACHE_HOME="$tmp/home/.cache" \
@@ -129,28 +130,43 @@ step_load() {
         RADAR_STATE_DIR="$tmp/state" RADAR_DND=0 RC_SECONDS="$SECONDS_TO_RUN" \
         xvfb-run -a -s "-screen 0 1280x900x24" \
         dbus-run-session -- \
-        "$ROOT/docker/plasma5/run-checks.sh" __viewer "$pkg" "$viewer_log" "$shot" || rc=$?
+        "$ROOT/docker/plasma5/run-checks.sh" __viewer "$viewer_log" "$shot" -a "$pkg" "$@" || rc=$?
     rm -rf "$tmp"
 
-    echo "--- plasmoidviewer.log"
+    echo "--- $base.log"
     cat "$viewer_log"
-    echo "--- end plasmoidviewer.log"
+    echo "--- end $base.log"
     [[ -s $shot ]] && echo "screenshot: ${shot#"$ROOT"/}" || echo "run-checks: no screenshot"
-    ((rc == 0)) || fail "load test: plasmoidviewer did not stay up (see ${viewer_log#"$ROOT"/})"
+    ((rc == 0)) || fail "load test ($name): plasmoidviewer did not stay up (see ${viewer_log#"$ROOT"/})"
 
     # Any QML message from the widget fails: `qml:` console lines and file:
     # diagnostics (errors and warnings) that point into the package.
-    local id hits
+    local hits
     id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["KPlugin"]["Id"])' "$pkg/metadata.json")
     # plasmoidviewer's own shell logs these two `qml:` lines on every start.
     hits=$(grep -E "(^|[[:space:]])qml: |file://[^ ]*(${pkg//./\\.}|${id//./\\.})" "$viewer_log" \
         | grep -Ev '^qml: (View QML loaded|New Containment: ContainmentInterface\(0x[0-9a-f]+\))$' || true)
     if [[ -n $hits ]]; then
         printf '%s\n' "$hits"
-        fail "load test: QML errors/warnings from $id"
+        fail "load test ($name): QML errors/warnings from $id"
     fi
-    [[ -s $shot ]] || fail "load test: screenshot missing"
-    echo "load: OK (no QML messages from $id in ${SECONDS_TO_RUN}s)"
+    [[ -s $shot ]] || fail "load test ($name): screenshot missing"
+    echo "load ($name): OK (no QML messages from $id in ${SECONDS_TO_RUN}s)"
+}
+
+step_load() {
+    say "load: plasmoidviewer -a $PACKAGE (scenario $SCENARIO, ${SECONDS_TO_RUN}s per pass)"
+    [[ -f $PACKAGE/metadata.json ]] || {
+        [[ $PACKAGE != build/plasma5 ]] || need_plasma5_tool load
+        fail "no package at $PACKAGE (run the build step)"
+    }
+    local pkg
+    pkg=$(readlink -f "$PACKAGE")
+    # Desktop containment: the full representation shown inline.
+    load_pass desktop "$pkg" -s 1200x850
+    # Panel form factor: the compact representation (CompactIndicator), its
+    # tooltip bindings and the setAction context actions.
+    load_pass panel "$pkg" -f horizontal -l topedge -s 1000x700
 }
 
 step_config() {

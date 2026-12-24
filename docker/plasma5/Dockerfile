@@ -14,6 +14,9 @@
 #   dbus                                      dbus-run-session for plasmoidviewer
 #   plasma-desktop                            org.kde.desktopcontainment, plasmoidviewer's default
 #                                             containment (plasma-desktop-data alone lacks its plugins)
+#   qml-module-org-kde-kitemmodels            org.kde.kitemmodels, needed by plasmoidviewer's own
+#                                             settings dialog (not by the config smoke test)
+#   qml-module-qt-labs-platform               Qt.labs.platform 1.1 FileDialog (custom sound file)
 FROM debian:12
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -52,6 +55,13 @@ RUN apt-get update \
 # Separate layer: plasmoidviewer shows no applet without its default containment.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends plasma-desktop \
+ && rm -rf /var/lib/apt/lists/*
+
+# Separate layer: modules added after the base image (settings dialog, file dialog).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      qml-module-org-kde-kitemmodels \
+      qml-module-qt-labs-platform \
  && rm -rf /var/lib/apt/lists/*
 
 # Qt5 tools live outside PATH on Debian (qtchooser wrappers need QT_SELECT).

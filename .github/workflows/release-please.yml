@@ -1,5 +1,6 @@
 # Conventional Commits on main -> release PR (CHANGELOG + KPlugin.Version bump).
-# Merging that PR creates the tag + GitHub Release with the .plasmoid attached.
+# Merging that PR creates the tag + GitHub Release with both .plasmoid files
+# (-plasma6 and -plasma5) attached.
 # The test and test-plasma5 jobs must pass before release-please runs, so a red
 # main never opens a release PR, tags a version or attaches a package.
 name: release-please
@@ -79,27 +80,16 @@ jobs:
       - if: ${{ steps.release.outputs.release_created }}
         uses: actions/checkout@v7
 
-      - name: Build and attach the .plasmoid package
+      # tools/package-release.sh builds -plasma6 (metadata.json + contents/ +
+      # LICENSE) and -plasma5 (tools/plasma5.py build --zip), checks the content
+      # and metadata of both, and fails unless the tag matches KPlugin.Version.
+      - name: Build and attach the .plasmoid packages
         if: ${{ steps.release.outputs.release_created }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}
         run: |
           set -euo pipefail
-          python3 -c "import json; json.load(open('metadata.json'))"
-          find contents -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
-          find contents -name '__pycache__' -prune -exec rm -rf {} +
-          id=$(python3 -c "import json; print(json.load(open('metadata.json'))['KPlugin']['Id'])")
-          file="${id}-${TAG#v}.plasmoid"
-          # The package is metadata.json + contents/ (QML and the radar.py backend
-          # with its contents/code/radar/ package) + LICENSE. tests/ is never added.
-          zip -r -q "$file" metadata.json contents LICENSE -x '*/__pycache__/*' '*.pyc'
-          listing=$(unzip -Z1 "$file")
-          for need in contents/code/radar.py contents/code/radar/__init__.py \
-                      contents/code/radar/query.graphql contents/ui/main.qml; do
-            grep -qx "$need" <<<"$listing" || { echo "::error::$need missing from $file"; exit 1; }
-          done
-          if grep -E '(^|/)(__pycache__/|tests/)|\.pyc$' <<<"$listing"; then
-            echo "::error::$file contains caches or tests"; exit 1
-          fi
-          gh release upload "$TAG" "$file" --clobber
+          packages=$(tools/package-release.sh "${TAG#v}" --out build/release)
+          mapfile -t files <<<"$packages"
+          gh release upload "$TAG" "${files[@]}" --clobber
