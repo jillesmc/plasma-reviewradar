@@ -28,7 +28,6 @@ TestCase {
     function test_sort_texts() {
         compare(["priority", "recent", "oldest", "repo", "created"].map(o => Labels.sortText(o)),
                 ["Priority", "Most recent activity", "Waiting longest", "Repository (A–Z)", "Newest created"]);
-        compare(Labels.sortButtonText("oldest"), "Sort: Waiting longest");
         compare(Labels.sortText("x"), "x");
     }
 
@@ -79,6 +78,8 @@ TestCase {
     }
 
     function test_filter_and_scope_texts() {
+        compare(Labels.groupHeaderText("Needs me", 2, 0, false), "Needs me, 2 items, level 1, expanded");
+        compare(Labels.groupHeaderText("acme/api", 1, 1, true), "acme/api, 1 item, level 2, collapsed");
         compare(Labels.sectionCountText(5, 5), "5");
         compare(Labels.sectionCountText(2, 5), "2/5");
         compare(Labels.hiddenText(7), "7 hidden by filters");

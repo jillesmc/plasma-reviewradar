@@ -9,7 +9,7 @@
     "base_sha256": "7ac4cf52fc6a531acb695187a52f02421decf6cc22d07a7bcd8c6ce3aad4616e"
   },
   "contents/ui/SectionHeader.qml": {
-    "base_sha256": "defef20ffde6004194ff4f271e0ee6c2c03bfc7b2f29c4bf59d2741c7bf9c63b"
+    "base_sha256": "41dde8993d626f4bea6cd90afc1a6f752d8f77c6595bd98f94bc1015172517a7"
   },
   "contents/ui/SoundPlayer.qml": {
     "base_sha256": "979ac93e4ae9e6146fb105c7280f666a0879d74408e60a663a8912d031950f14"
@@ -24,6 +24,6 @@
     "base_sha256": "cb691596ee1f5c7ab5a6369d9f4b086096defe4a8168206297d592470adf1647"
   },
   "contents/ui/main.qml": {
-    "base_sha256": "1764014dc90dab85c23599073e05b9a4931a89175c2b1050109fdacda13b6557"
+    "base_sha256": "3a413d47de7aceb65d51bb9c06319470084faf0d3eac67a5869fd84cf9e95c0b"
   }
 }

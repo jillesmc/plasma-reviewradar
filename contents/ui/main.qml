@@ -34,9 +34,6 @@ PlasmoidItem {
     // Ticks every 30 s so relative times and freshness stay current.
     property double nowMs: Date.now()
 
-    // Listed items (snapshot order, narrowed by the view filters), synced by id
-    // so the list keeps its scroll position and animates inserts/removals.
-    property ListModel items: ListModel {}
     // Popup text search: never persisted, cleared when the popup closes (US-025.EC-1).
     property string searchText: ""
 
@@ -53,7 +50,6 @@ PlasmoidItem {
     readonly property string configHost: String(Plasmoid.configuration.ghHost || "").trim() || "github.com"
     readonly property string account: snapshot && snapshot.account ? snapshot.account : ""
     readonly property string errorLine: Labels.errorText(error, configHost)
-    readonly property var collapsedSections: Command.plain(Plasmoid.configuration.collapsedSections) || []
     // Persisted view filters (ADR-003): they narrow the popup list only, never
     // the icon counts, notifications or sounds.
     readonly property var viewFilters: Filters.fromConfig({
@@ -63,9 +59,12 @@ PlasmoidItem {
         filterReasons: Plasmoid.configuration.filterReasons,
         filterRepos: Plasmoid.configuration.filterRepos
     })
-    // Popup sort order inside each section (persisted; list only, like the filters).
+    // Popup grouping, collapsed groups and sort order (persisted; list only, like the filters).
+    readonly property var groupBy: Filters.normalizeGroupBy(Plasmoid.configuration.groupBy)
+    readonly property var collapsedGroups: Filters.normalizeCollapsed(Plasmoid.configuration.collapsedGroups)
     readonly property string sortOrder: Filters.normalizeSort(Plasmoid.configuration.sortOrder)
-    readonly property var filterView: Filters.apply(snapshot ? snapshot.items : [], viewFilters, searchText, sortOrder)
+    readonly property var filterView: Filters.apply(snapshot ? snapshot.items : [], viewFilters, searchText,
+                                                       sortOrder, groupBy, collapsedGroups)
     // resetAt while the primary rate limit is exhausted: refresh is disabled (US-032.AC-2).
     readonly property string refreshBlockedUntil: Command.refreshBlockedUntil(snapshot, nowMs)
 
@@ -75,7 +74,10 @@ PlasmoidItem {
 
     // labels.js is shared by every widget instance and settings page in the engine:
     // install this instance's i18n functions, and take them back when it is removed.
-    Component.onCompleted: Labels.install(i18n, i18nc, i18np, root)
+    Component.onCompleted: {
+        Labels.install(i18n, i18nc, i18np, root);
+        importCollapsedSections();
+    }
     Component.onDestruction: Labels.uninstall(root)
 
     // A new host is a new account: drop the old view and poll at once.
@@ -83,7 +85,6 @@ PlasmoidItem {
         snapshot = null;
         lastSeq = -1;
         backendError = null;
-        items.clear();
         refresh(false);
     }
 
@@ -93,8 +94,6 @@ PlasmoidItem {
         else
             searchText = "";
     }
-
-    onFilterViewChanged: syncItems(filterView.visible)
 
     // ------------------------------------------------------------- tooltip
 
@@ -190,14 +189,23 @@ PlasmoidItem {
         searchText = "";
     }
 
-    function toggleSection(section) {
-        const list = collapsedSections.slice();
-        const at = list.indexOf(section);
-        if (at >= 0)
-            list.splice(at, 1);
-        else
-            list.push(section);
-        Plasmoid.configuration.collapsedSections = list;
+    function setGroupLevel(level, dimension) {
+        Plasmoid.configuration.groupBy = Filters.setGroupLevel(groupBy, level, dimension);
+    }
+
+    function toggleGroup(key) {
+        Plasmoid.configuration.collapsedGroups = Filters.toggleCollapsed(collapsedGroups, key);
+    }
+
+    // Sections collapsed before grouping existed stay collapsed (once: the import
+    // clears collapsedSections, after the new value is stored).
+    function importCollapsedSections() {
+        const stored = Filters.importCollapsedSections(Plasmoid.configuration.collapsedGroups,
+                                                       Plasmoid.configuration.collapsedSections);
+        if (stored === null)
+            return;
+        Plasmoid.configuration.collapsedGroups = stored.collapsedGroups;
+        Plasmoid.configuration.collapsedSections = stored.collapsedSections;
     }
 
     function handleResult(result, fromPoll) {
@@ -233,40 +241,6 @@ PlasmoidItem {
             notifier.notifyItem(entry.item, entry.popup);
         if (plan.sound)
             soundPlayer.play(plan.sound);
-    }
-
-    // Make `items` equal to the snapshot list, in order, touching only what changed.
-    function syncItems(list) {
-        const wanted = {};
-        for (const it of list)
-            wanted[it.id] = true;
-        for (let i = items.count - 1; i >= 0; --i) {
-            if (!wanted[items.get(i).itemId])
-                items.remove(i);
-        }
-        for (let i = 0; i < list.length; ++i) {
-            const it = list[i];
-            const json = JSON.stringify(it);
-            if (i < items.count && items.get(i).itemId === it.id) {
-                const row = items.get(i);
-                if (row.json !== json)
-                    items.set(i, { section: it.section, json: json });
-                continue;
-            }
-            let found = -1;
-            for (let j = i + 1; j < items.count; ++j) {
-                if (items.get(j).itemId === it.id) {
-                    found = j;
-                    break;
-                }
-            }
-            if (found >= 0) {
-                items.move(found, i, 1);
-                items.set(i, { section: it.section, json: json });
-            } else {
-                items.insert(i, { itemId: it.id, section: it.section, json: json });
-            }
-        }
     }
 
     P5Support.DataSource {
@@ -348,7 +322,6 @@ PlasmoidItem {
     }
 
     fullRepresentation: FullView {
-        model: root.items
         snapshot: root.snapshot
         loaded: root.loaded
         hasData: root.hasData
@@ -361,7 +334,6 @@ PlasmoidItem {
         account: root.account
         nowMs: root.nowMs
         expanded: root.expanded
-        collapsedSections: root.collapsedSections
         filterView: root.filterView
         filters: root.viewFilters
         sortOrder: root.sortOrder
@@ -373,7 +345,8 @@ PlasmoidItem {
         onMuteItem: id => root.act("mute", [id])
         onMarkAllSeen: root.markAllSeen()
         onRefreshRequested: root.refresh(true)
-        onToggleSection: section => root.toggleSection(section)
+        onToggleGroup: key => root.toggleGroup(key)
+        onGroupLevelRequested: (level, dimension) => root.setGroupLevel(level, dimension)
         onConfigureRequested: Plasmoid.internalAction("configure").trigger()
         onSearchEdited: text => root.searchText = text
         onToggleFilter: (group, value) => root.toggleFilter(group, value)

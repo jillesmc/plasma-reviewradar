@@ -126,7 +126,7 @@ TestCase {
     }
 
     function ids(order) {
-        return Filters.sorted(sortable(), order).map(i => i.id);
+        return Filters.apply(sortable(), {}, "", order).visible.map(i => i.id);
     }
 
     function test_ut123_sort_orders() {

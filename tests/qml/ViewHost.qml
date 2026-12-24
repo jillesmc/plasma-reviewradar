@@ -1,0 +1,56 @@
+import QtQuick
+import QtQuick.Window
+
+import "../../contents/ui" as UI
+import "../../contents/ui/filters.js" as Filters
+
+// Window with the real FullView, wired like main.qml: a request writes the
+// stored value, which re-evaluates Filters.apply() and the view's bindings.
+// tools/plasma5.py rewrite-tests points these imports at build/plasma5.
+Window {
+    id: host
+    width: 480
+    height: 700
+    visible: true
+
+    // KLocalizedContext stand-ins: the view calls i18n*() unqualified.
+    function subst(text, args) {
+        return String(text).replace(/%(\d+)/g, (m, n) => args[n - 1] === undefined ? m : String(args[n - 1]));
+    }
+    function i18n(text, ...args) { return subst(text, args); }
+    function i18nc(context, text, ...args) { return subst(text, args); }
+    function i18np(singular, plural, n, ...args) { return subst(n === 1 ? singular : plural, [n].concat(args)); }
+
+    // Stored settings, the snapshot items and the search.
+    property var groupBy: ["status"]
+    property var collapsedGroups: []
+    property string sortOrder: "priority"
+    property var items: []
+    property string searchText: ""
+
+    // What the view asked for.
+    property var opened: []
+    property int closeRequests: 0
+
+    property alias view: view
+
+    UI.FullView {
+        id: view
+        anchors.fill: parent
+        focus: true
+        loaded: true
+        hasData: true
+        expanded: true
+        filterView: Filters.apply(host.items, {}, host.searchText, host.sortOrder, host.groupBy, host.collapsedGroups)
+        sortOrder: host.sortOrder
+        searchText: host.searchText
+        onSearchEdited: text => { host.searchText = text; }
+        onToggleGroup: key => { host.collapsedGroups = Filters.toggleCollapsed(host.collapsedGroups, key); }
+        onGroupLevelRequested: (level, dimension) => {
+            host.groupBy = Filters.setGroupLevel(host.groupBy, level, dimension);
+        }
+        onSortRequested: order => { host.sortOrder = order; }
+        onOpenItem: item => { host.opened = host.opened.concat([item.id]); }
+        onCloseRequested: host.closeRequests += 1
+    }
+}

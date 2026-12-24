@@ -1,9 +1,9 @@
 import QtQuick
 import QtTest
 
-// Choosing an entry closes the sort menu and the filter menu, and the checked
-// state follows the saved value. Runs against the real SortMenu.qml and
-// FilterMenu.qml (MenuHost.qml); skipped where Plasma components are missing.
+// Choosing an entry closes the filter menu, and the checked state follows the
+// saved value. Runs against the real FilterMenu.qml (MenuHost.qml); skipped
+// where Plasma components are missing.
 TestCase {
     id: testCase
     name: "Menus"
@@ -24,30 +24,6 @@ TestCase {
         if (host)
             host.destroy();
         host = null;
-    }
-
-    function checkedValues(menu, count) {
-        const out = [];
-        for (let i = 0; i < count; ++i) {
-            const item = menu.itemAt(i);
-            if (item && item.checked)
-                out.push(i);
-        }
-        return out;
-    }
-
-    function test_sort_choice_closes_menu() {
-        const menu = host.sortMenu;
-        menu.popup(host.anchorItem, 0, 0);
-        tryCompare(menu, "opened", true);
-        compare(checkedValues(menu, 5), [0]);                  // priority
-        mouseClick(menu.itemAt(2));                            // oldest
-        compare(menu.current, "oldest");
-        tryCompare(menu, "visible", false);
-        compare(checkedValues(menu, 5), [2]);
-        // The checked state keeps following `current` after a click.
-        menu.current = "repo";
-        compare(checkedValues(menu, 5), [3]);
     }
 
     function test_filter_toggle_closes_menu() {

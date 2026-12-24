@@ -9,16 +9,17 @@
 #   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202)
 #   qmllint  Qt5 qmllint over build/plasma5/contents/ui/*.qml    (IT-203; errors fail)
 #   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; desktop and panel
-#            form factor, plus two popup states whose size bindings depend on
-#            wrapping text: the "hidden by filters" banner and the no-data
-#            error placeholder; a log + screenshot each)
+#            form factor, a list grouped by three levels, plus two popup
+#            states whose size bindings depend on wrapping text: the "hidden by
+#            filters" banner and the no-data error placeholder; a log +
+#            screenshot each)
 #   config   docker/plasma5/config-smoke.sh: per-page settings test (IT-205)
 #
 # `run-checks.sh STEP...` runs only those steps. Environment:
 #   RC_PACKAGE   package dir for load/config (default build/plasma5)
-#   RC_SCENARIO  RADAR_FAKE_SCENARIO for the desktop/panel/banner passes (default scenario_mixed)
+#   RC_SCENARIO  RADAR_FAKE_SCENARIO for all passes but error (default scenario_mixed)
 #   RC_SECONDS   load test duration in seconds, per pass (default 20)
-# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer{,-panel,-banner,-error}.{log,png}).
+# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer{,-panel,-grouped,-banner,-error}.{log,png}).
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")/../.."
@@ -88,8 +89,12 @@ step_qmltest() {
     need_plasma5_tool qmltest
     say "qmltest: rewrite-tests + qmltestrunner (Qt $(qmake -query QT_VERSION 2>/dev/null || echo 5))"
     python3 tools/plasma5.py rewrite-tests
-    # Software Qt Quick: tst_menus opens a window, and offscreen Qt 5 has no GL.
-    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input build/plasma5-tests
+    # Software Qt Quick: tst_menus and tst_fullview open a window, and offscreen
+    # Qt 5 has no GL. PlasmaExtras.Representation (FullView) imports the Plasmoid
+    # module, which exists only inside a Plasma shell: use the config smoke stub.
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        QML2_IMPORT_PATH=$ROOT/docker/plasma5/config-smoke/imports${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH} \
+        qmltestrunner -input build/plasma5-tests
 }
 
 step_qmllint() {
@@ -195,11 +200,14 @@ step_load() {
     # Panel form factor: the compact representation (CompactIndicator), its
     # tooltip bindings and the setAction context actions.
     load_pass panel "$pkg" "$SCENARIO" -f horizontal -l topedge -s 1000x700
+    variants=$(mktemp -d)
+    # Three grouping levels (popup-grouping IT-304): nested header rows.
+    config_variant "$pkg" "$variants/grouped" groupBy=repo,status,type
+    load_pass grouped "$variants/grouped" "$SCENARIO" -s 1200x850
     # Popup states whose height bindings read layouts with wrapping text (Qt 5.15
     # reports binding loops there that the default state does not show): a
     # type filter that hides items (the "N hidden by filters" banner over
     # the list), and a first load that fails (the error placeholder).
-    variants=$(mktemp -d)
     config_variant "$pkg" "$variants/banner" filterTypes=issue
     load_pass banner "$variants/banner" "$SCENARIO" -s 1200x850
     load_pass error "$pkg" offline -s 1200x850

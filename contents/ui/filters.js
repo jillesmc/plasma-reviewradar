@@ -178,11 +178,6 @@ function _bySection(rows) {
     return Array.prototype.concat.apply([], buckets);
 }
 
-// The items in section order, sorted by `order` inside each section (a new array).
-function sorted(items, order) {
-    return _bySection(_sortedRows(items, order)).map(function (row) { return row.item; });
-}
-
 // ---------------------------------------------------------------- grouping
 
 // Grouping dimensions (KConfig key `groupBy`): 1-3 of them in level order, or
@@ -440,6 +435,7 @@ function _flatten(group, level, dims, collapsed, out) {
 //   total       how many items the snapshot lists;
 //   sections    {needs_me: {visible, total}, changed: …, waiting: …};
 //   anyChanged  listed items with changed=true (enables Mark all as seen);
+//   groupBy     the grouping of the entries, in its stored form (normalizeGroupBy);
 //   entries     the rows of the grouped list from top to bottom, each header before
 //               its subtree, without empty groups and the content of collapsed ones:
 //     {type: "header", key, level, dimension, value, visible, total, collapsed}
@@ -476,6 +472,7 @@ function apply(items, filters, search, sort, groupBy, collapsed) {
             out.hiddenIds.push(item.id);
         }
     });
+    out.groupBy = normalizeGroupBy(groupBy);
     var dims = _dimensions(groupBy);
     var closed = {};
     normalizeCollapsed(collapsed).forEach(function (key) { closed["=" + key] = true; });

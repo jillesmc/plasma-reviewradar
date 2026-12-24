@@ -169,7 +169,7 @@ function seenToggleText(changed) {
     return changed ? i18n("Mark seen") : i18n("Mark as unseen");
 }
 
-// Popup sort orders (Filters.SORT_ORDERS), as shown in the sort menu.
+// Popup sort orders (Filters.SORT_ORDERS), as shown in the View panel.
 function sortText(order) {
     switch (order) {
     case "priority": return i18n("Priority");
@@ -179,11 +179,6 @@ function sortText(order) {
     case "created": return i18n("Newest created");
     }
     return order ? String(order) : "";
-}
-
-// Sort button tooltip / accessible description: "Sort: Priority".
-function sortButtonText(order) {
-    return i18n("Sort: %1", sortText(order));
 }
 
 // Snooze choices of the row menu (US-026.AC-1), keyed like Command.SNOOZE_FLAGS.
@@ -299,7 +294,14 @@ function viewButtonText(groupBy, order) {
 
 // ---------------------------------------------------------------- view filters and scope
 
-// Section header count: "5", or "2/5" while view filters hide some (US-023.AC-3).
+// Group header as announced by a screen reader; `level` counts from 0.
+function groupHeaderText(title, count, level, collapsed) {
+    return collapsed
+        ? i18np("%2, %1 item, level %3, collapsed", "%2, %1 items, level %3, collapsed", count, title, level + 1)
+        : i18np("%2, %1 item, level %3, expanded", "%2, %1 items, level %3, expanded", count, title, level + 1);
+}
+
+// Group header count: "5", or "2/5" while view filters or the search hide some (US-023.AC-3).
 function sectionCountText(visible, total) {
     var v = Number(visible || 0).toLocaleString(Qt.locale(), "f", 0);
     if (total === undefined || total === null || Number(total) === Number(visible))

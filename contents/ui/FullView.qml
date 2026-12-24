@@ -9,18 +9,18 @@ import org.kde.kquickcontrolsaddons as KQuickControlsAddons
 
 import "labels.js" as Labels
 import "filters.js" as Filters
+import "rows.js" as Rows
 
-// Popup: header (title, refresh, mark all seen, filters, settings), banners
+// Popup: header (title, refresh, mark all seen, view, filters, settings), banners
 // (error, offline, rate limit, hidden by filters, mark-all confirmation), the
-// search field, the sectioned list (Needs me → Changed → Waiting on others) or
-// a placeholder, and the footer.
+// search field, the grouped list (header rows and item rows) or a placeholder,
+// and the footer.
 // 30 grid units wide; grows with content up to 75 % of the screen height,
 // then the list scrolls vertically (never horizontally). Header and footer
 // stay pinned outside the scroll area.
 PlasmaExtras.Representation {
     id: view
 
-    property ListModel model
     property var snapshot: null
     property bool loaded: false
     // A snapshot that carries real data (fresh or cached), not just an error.
@@ -35,8 +35,7 @@ PlasmaExtras.Representation {
     property string account: ""
     property double nowMs: Date.now()
     property bool expanded: false
-    property var collapsedSections: []
-    // Filters.apply() result over the snapshot items, the persisted filter set
+    // Filters.apply() result over the snapshot items, the persisted view settings
     // and the search text (owned by main.qml).
     property var filterView: Filters.apply([], {}, "")
     property var filters: Filters.normalize({})
@@ -50,11 +49,12 @@ PlasmaExtras.Representation {
     signal muteItem(string itemId)
     signal markAllSeen()
     signal refreshRequested()
-    signal toggleSection(string section)
+    signal toggleGroup(string key)
     signal configureRequested()
     signal closeRequested()
     signal searchEdited(string text)
     signal toggleFilter(string group, string value)
+    signal groupLevelRequested(int level, string dimension)
     signal sortRequested(string order)
     signal clearFilters()
 
@@ -75,7 +75,7 @@ PlasmaExtras.Representation {
     property real topAreaHeight: 0
     // "", "loading", "all_clear", "no_matches", "gh_missing", "signed_out" or "error".
     readonly property string placeholderState: {
-        if (model && model.count > 0)
+        if (filterView.entries.length > 0)
             return "";
         const code = error ? error.code : "";
         if (code === "gh_missing")
@@ -98,9 +98,6 @@ PlasmaExtras.Representation {
     // The search field shows whenever there is something to search.
     readonly property bool searchVisible: hasData && filterView.total > 0
     readonly property bool hiddenBannerVisible: hasData && filterView.hidden > 0
-    // Section of the first listed row (the model mirrors filterView.visible): its
-    // header gets no extra space above it.
-    readonly property string firstSection: filterView.visible.length > 0 ? filterView.visible[0].section : ""
     // The mark-all confirmation is shown for 3 s after Mark all as seen.
     property bool markedVisible: false
 
@@ -123,28 +120,74 @@ PlasmaExtras.Representation {
     }
 
     onPlaceholderStateChanged: updatePlaceholderHeight()
-    Component.onCompleted: updatePlaceholderHeight()
+    Component.onCompleted: {
+        updateRows();
+        updatePlaceholderHeight();
+    }
     readonly property real bodyHeight: placeholderState === ""
         ? list.contentHeight + Kirigami.Units.smallSpacing * 2
         : placeholderHeight + Kirigami.Units.gridUnit * 2
 
-    function isCollapsed(section) {
-        return collapsedSections.indexOf(section) >= 0;
+    // The rows on screen: filterView.entries, synced by key (rows.js).
+    ListModel {
+        id: rows
+    }
+    property string rowsGrouping: ""
+
+    // A new grouping starts over at the top; any other change keeps the
+    // untouched rows, the scroll position and the current row.
+    function updateRows() {
+        const grouping = filterView.groupBy.join(",");
+        if (grouping === rowsGrouping) {
+            Rows.sync(rows, filterView.entries);
+            return;
+        }
+        rowsGrouping = grouping;
+        list.model = null;
+        Rows.reset(rows, filterView.entries);
+        list.model = rows;
+        list.currentIndex = -1;
+        list.positionViewAtBeginning();
     }
 
-    // Next visible (not collapsed) row from `from` in direction `step`, or -1.
-    function nextRow(from, step) {
-        for (let i = from + step; i >= 0 && i < model.count; i += step) {
-            if (!isCollapsed(model.get(i).section))
+    onFilterViewChanged: updateRows()
+
+    // Next row of `type` ("item" or "header") from `from` in direction `step`, or -1.
+    function nextRow(from, step, type) {
+        for (let i = from + step; i >= 0 && i < rows.count; i += step) {
+            if (rows.get(i).type === type)
                 return i;
         }
         return -1;
     }
 
+    // Move the keyboard focus to the next header, scrolled into view. No row stays
+    // current, so Up and Down continue from the header.
+    function focusHeader(from, step) {
+        const next = nextRow(from, step, "header");
+        if (next < 0)
+            return false;
+        list.currentIndex = -1;
+        list.positionViewAtIndex(next, ListView.Contain);
+        rowIn(list.itemAtIndex(next)).forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+
+    // Make an item row current, with the keyboard focus on it.
+    function selectRow(index) {
+        list.currentIndex = index;
+        list.currentItem.forceActiveFocus();
+        list.positionViewAtIndex(index, ListView.Contain);
+    }
+
+    // The SectionHeader or ItemRow inside a delegate of the list.
+    function rowIn(slot) {
+        return slot ? slot.item : null;
+    }
+
     function currentItem() {
-        if (list.currentIndex < 0 || list.currentIndex >= model.count)
-            return null;
-        return JSON.parse(model.get(list.currentIndex).json);
+        const row = list.currentIndex >= 0 && list.currentIndex < rows.count ? rows.get(list.currentIndex) : null;
+        return row && row.type === "item" ? JSON.parse(row.json) : null;
     }
 
     function requestMarkAll() {
@@ -188,6 +231,7 @@ PlasmaExtras.Representation {
                 list.forceActiveFocus();
         } else {
             markedVisible = false;
+            viewPanel.close();
         }
     }
 
@@ -311,23 +355,31 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.ToolTip.visible: markAllHover.hovered
             }
 
-            // Sort inside each section (the sections themselves stay fixed).
+            // Grouping and sort order.
             PlasmaComponents3.ToolButton {
-                id: sortButton
-                icon.name: "view-sort"
+                id: viewButton
+                objectName: "viewButton"
+                icon.name: "view-list-tree"
                 display: PlasmaComponents3.AbstractButton.IconOnly
-                text: i18n("Sort")
-                checked: sortMenu.visible
+                text: i18n("View")
+                checked: viewPanel.visible
                 Accessible.name: text
-                Accessible.description: Labels.sortButtonText(view.sortOrder)
-                onClicked: sortMenu.popup(sortButton, 0, sortButton.height)
-                PlasmaComponents3.ToolTip.text: Labels.sortButtonText(view.sortOrder)
-                PlasmaComponents3.ToolTip.visible: hovered && !sortMenu.visible
+                Accessible.description: Labels.viewButtonText(view.filterView.groupBy, view.sortOrder)
+                onClicked: viewPanel.visible ? viewPanel.close() : viewPanel.open()
+                PlasmaComponents3.ToolTip.text: Labels.viewButtonText(view.filterView.groupBy, view.sortOrder)
+                PlasmaComponents3.ToolTip.visible: hovered && !viewPanel.visible
 
-                SortMenu {
-                    id: sortMenu
-                    current: view.sortOrder
+                ViewPanel {
+                    id: viewPanel
+                    objectName: "viewPanel"
+                    x: viewButton.width - width
+                    y: viewButton.height
+                    groupBy: view.filterView.groupBy
+                    sortOrder: view.sortOrder
+                    onGroupLevelRequested: (level, dimension) => view.groupLevelRequested(level, dimension)
                     onSortRequested: order => view.sortRequested(order)
+                    // Qt 5.15 would leave the focus on no item.
+                    onClosed: viewButton.forceActiveFocus()
                 }
             }
 
@@ -474,13 +526,11 @@ PlasmaExtras.Representation {
                     view.searchEdited(text);
             }
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Down && view.model.count > 0) {
-                    const next = view.nextRow(-1, 1);
+                if (event.key === Qt.Key_Down && rows.count > 0) {
+                    const next = view.nextRow(-1, 1, "item");
                     list.forceActiveFocus();
-                    if (next >= 0) {
-                        list.currentIndex = next;
-                        list.positionViewAtIndex(next, ListView.Contain);
-                    }
+                    if (next >= 0)
+                        view.selectRow(next);
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Escape) {
                     if (text !== "")
@@ -512,7 +562,10 @@ PlasmaExtras.Representation {
 
             ListView {
                 id: list
-                model: view.model
+                objectName: "list"
+                // SectionHeader that has the keyboard focus, or null.
+                property var focusedHeader: null
+                model: rows
                 clip: true
                 focus: true
                 activeFocusOnTab: true
@@ -524,26 +577,50 @@ PlasmaExtras.Representation {
                 Accessible.role: Accessible.List
                 Accessible.name: i18n("Tracked items")
 
-                section.property: "section"
-                section.criteria: ViewSection.FullString
-                section.delegate: SectionHeader {
-                    required property string section
+                delegate: Loader {
+                    id: slot
+                    required property int index
+                    required property string type
+                    required property string json
                     width: ListView.view ? ListView.view.width : implicitWidth
-                    sectionKey: section
-                    first: section === view.firstSection
-                    count: view.filterView.sections[section] ? view.filterView.sections[section].visible : 0
-                    total: view.filterView.sections[section] ? view.filterView.sections[section].total : 0
-                    collapsed: view.isCollapsed(section)
-                    onToggleRequested: key => view.toggleSection(key)
-                }
+                    sourceComponent: type === "header" ? headerComponent : itemComponent
 
-                delegate: ItemRow {
-                    id: itemRow
-                    collapsed: view.isCollapsed(section)
-                    nowMs: view.nowMs
-                    onOpenRequested: item => view.openItem(item)
-                    onMarkSeenRequested: itemId => view.markSeen(itemId)
-                    onMenuRequested: (anchor, x, y) => itemMenu.popupFor(itemRow.item, itemRow.canMarkSeen, anchor, x, y)
+                    Component {
+                        id: headerComponent
+                        SectionHeader {
+                            readonly property int row: slot.index
+                            width: slot.width
+                            entry: JSON.parse(slot.json)
+                            first: slot.index === 0
+                            onToggleRequested: key => view.toggleGroup(key)
+                            // Only record it: this also runs while the list destroys its
+                            // rows, and changing the list there crashes Qt.
+                            onActiveFocusChanged: {
+                                if (activeFocus)
+                                    list.focusedHeader = this;
+                                else if (list.focusedHeader === this)
+                                    list.focusedHeader = null;
+                            }
+                            Keys.onTabPressed: event => event.accepted = view.focusHeader(row, 1)
+                            Keys.onBacktabPressed: event => event.accepted = view.focusHeader(row, -1)
+                        }
+                    }
+
+                    Component {
+                        id: itemComponent
+                        ItemRow {
+                            id: itemRow
+                            // Bound here, not left to the Loader: a width set after creation
+                            // would animate the height of a row whose title wraps.
+                            width: slot.width
+                            json: slot.json
+                            current: slot.ListView.isCurrentItem && list.activeFocus
+                            nowMs: view.nowMs
+                            onOpenRequested: item => view.openItem(item)
+                            onMarkSeenRequested: itemId => view.markSeen(itemId)
+                            onMenuRequested: (anchor, x, y) => itemMenu.popupFor(itemRow.item, itemRow.canMarkSeen, anchor, x, y)
+                        }
+                    }
                 }
 
                 // Row insert/remove (_uiux.md Motion), all over longDuration: an inserted row
@@ -566,14 +643,15 @@ PlasmaExtras.Representation {
                     NumberAnimation { property: "opacity"; to: 1; duration: Kirigami.Units.longDuration }
                 }
 
+                Keys.onTabPressed: event => event.accepted = !focusedHeader && view.focusHeader(currentIndex, 1)
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                         const step = event.key === Qt.Key_Down ? 1 : -1;
-                        const start = currentIndex < 0 ? (step > 0 ? -1 : view.model.count) : currentIndex;
-                        const next = view.nextRow(start, step);
+                        const from = focusedHeader ? focusedHeader.row : currentIndex;
+                        const start = from < 0 ? (step > 0 ? -1 : rows.count) : from;
+                        const next = view.nextRow(start, step, "item");
                         if (next >= 0) {
-                            currentIndex = next;
-                            positionViewAtIndex(next, ListView.Contain);
+                            view.selectRow(next);
                         } else if (step < 0 && view.focusSearch("")) {
                             currentIndex = -1; // Up from the first row returns to the search field
                         }
@@ -598,7 +676,7 @@ PlasmaExtras.Representation {
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Menu
                                || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-                        const current = currentItem as ItemRow;
+                        const current = view.rowIn(currentItem);
                         if (current)
                             itemMenu.popupFor(current.item, current.canMarkSeen, current, NaN, NaN);
                         event.accepted = true;
