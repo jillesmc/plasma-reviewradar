@@ -13,7 +13,7 @@ Environment:
 
 It answers:
   gh auth status --active --hostname H --json hosts
-  gh api graphql --hostname H -i -F query=@FILE -f operationName=Search|Page|Lookup -f k=v...
+  gh api graphql --hostname H -i -F query=@FILE -f operationName=Search|Page|Hydrate|Lookup -f k=v...
   gh api --hostname H -i notifications [-H "If-None-Match: ETAG"]
 
 Scenario `notifications` block: {etag, threads, status?}; status 403/404 answers
@@ -110,9 +110,9 @@ def graphql(argv, data, mode):
         body = {"data": {"authored": {"issueCount": 1, "nodes": "garbage"}, "rateLimit": rate}}
         respond(HEAD_200 + "\r\n" + json.dumps(body))
     nodes = data.get("nodes", {})
-    if operation == "Lookup":
+    if operation in ("Lookup", "Hydrate"):
         ids = [v for k, v in values if k == "ids[]"]
-        lookup = data.get("lookup", {})
+        lookup = data.get("lookup", {}) if operation == "Lookup" else {}
         out, errors = [], []
         for index, node_id in enumerate(ids):
             node = lookup[node_id] if node_id in lookup else nodes.get(node_id)
@@ -122,8 +122,9 @@ def graphql(argv, data, mode):
                 out.append(None)
                 continue
             node = dict(node)
-            if node.get("__typename") == "PullRequest":
-                node["myReviews"] = {"totalCount": node.pop("_myReviews", 0)}
+            my_reviews = node.pop("_myReviews", 0)
+            if operation == "Lookup" and node.get("__typename") == "PullRequest":
+                node["myReviews"] = {"totalCount": my_reviews}
             out.append(node)
         body = {"data": {"nodes": out, "rateLimit": {**rate, "cost": 1}}}
         if errors:
@@ -132,8 +133,9 @@ def graphql(argv, data, mode):
                 1 if errors else 0)
     counts = data.get("issueCount", {})
 
-    def page(alias, offset):
-        matches = [nodes[i] for i in data.get("search", {}).get(alias, []) if i in nodes]
+    def page(alias, offset):  # ids only, like the SearchPage fragment; Hydrate adds the fields
+        matches = [{"__typename": nodes[i].get("__typename"), "id": i}
+                   for i in data.get("search", {}).get(alias, []) if i in nodes]
         end = offset + PAGE_SIZE
         more = len(matches) > end
         return {"issueCount": counts.get(alias, len(matches)),

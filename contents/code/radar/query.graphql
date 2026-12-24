@@ -1,5 +1,9 @@
 # Review Radar GraphQL document. Sent with `gh api graphql -F query=@<this file>
-# -f operationName=<Search|Page|Lookup>`; every other field becomes a variable.
+# -f operationName=<Search|Page|Hydrate|Lookup>`; every other field becomes a variable.
+#
+# Search and Page return ids only. Hydrate then fetches the fields in small batches:
+# reviewDecision, mergeable and statusCheckRollup are computed per PR, and 50 of them
+# in one request can exceed GitHub's ~10 s budget (RESOURCE_LIMITS_EXCEEDED).
 
 query Search($authored: String!, $direct: String!, $team: String!, $reviewed: String!,
              $issues: String!, $assigned: String!) {
@@ -18,6 +22,12 @@ query Page($q: String!, $after: String) {
   rateLimit { cost remaining limit resetAt }
 }
 
+# Fields of the ids found by Search and Page, in batches of gh.HYDRATE_BATCH.
+query Hydrate($ids: [ID!]!) {
+  nodes(ids: $ids) { __typename ...PrFields ...IssueFields }
+  rateLimit { cost remaining limit resetAt }
+}
+
 query Lookup($ids: [ID!]!, $login: String!) {
   nodes(ids: $ids) {
     __typename
@@ -31,7 +41,7 @@ query Lookup($ids: [ID!]!, $login: String!) {
 fragment SearchPage on SearchResultItemConnection {
   issueCount
   pageInfo { hasNextPage endCursor }
-  nodes { __typename ...PrFields ...IssueFields }
+  nodes { __typename ... on PullRequest { id } ... on Issue { id } }
 }
 
 fragment Actor on Actor { __typename login }
