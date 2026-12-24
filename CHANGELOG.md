@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### Features
+
+* add the Plasma 5.27 variants ([ebceb2c](https://github.com/jillesmc/plasma-reviewradar/commit/ebceb2c9c65fb1a98d4d41ec9409bc07d3f2bf7b))
+* add tools/plasma5.py to build the Plasma 5 package ([84eb1d1](https://github.com/jillesmc/plasma-reviewradar/commit/84eb1d10ad8ed5ffc6254e00089a35a9f6f9cbb8))
+* ship -plasma6 and -plasma5 packages with each release ([35cf1a1](https://github.com/jillesmc/plasma-reviewradar/commit/35cf1a1b9898b7ba5c520f7d3625acaeae02f289))
+* support Plasma 5.27 from the same source ([5df7d81](https://github.com/jillesmc/plasma-reviewradar/commit/5df7d8121efc2660458dd21c6e9518c7bedfa2d7))
+
+
+### Bug Fixes
+
+* break the Qt 5 binding loops on the popup height and the filter menu TypeError ([b8af9d7](https://github.com/jillesmc/plasma-reviewradar/commit/b8af9d7b37fcc7ecea6ff38d02d1463e241159fc))
+* close the sort and filter menus after a choice ([338e992](https://github.com/jillesmc/plasma-reviewradar/commit/338e992b104144de46ba59442514ae52ea57e20e))
+* keep labels working after a settings page closes and quiet Qt 5 layout warnings ([70bf32d](https://github.com/jillesmc/plasma-reviewradar/commit/70bf32d23df1407fedff42b2b1bb9950ca2c15fa))
+* preselect the Plasma 5 sound file and reject Qt 6 import versions ([0e0d30f](https://github.com/jillesmc/plasma-reviewradar/commit/0e0d30f12e53a232a958be245f7225eb721fb91a))
+* read Do Not Disturb on Plasma 5 and keep the release syntax check ([4337bd7](https://github.com/jillesmc/plasma-reviewradar/commit/4337bd749cd0d7df34b035d0927e1d344ffbd07a))
+
 ## 0.1.0 (2026-12-24)
 
 
