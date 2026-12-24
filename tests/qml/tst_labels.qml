@@ -32,6 +32,25 @@ TestCase {
         compare(Labels.sortText("x"), "x");
     }
 
+    // UT-310: dimension names, group header names and the View button.
+    function test_ut310_grouping_texts() {
+        compare(["none", "status", "repo", "owner", "reason", "relation", "type"].map(d => Labels.dimensionText(d)),
+                ["None", "Status", "Repository", "Organization", "Reason", "Relation", "Type"]);
+        compare(["status", "repo", "owner", "reason", "relation", "type"].map(d => Labels.groupText(d, "")),
+                ["No status", "No repository", "No organization", "No reason", "No relation", "No type"]);
+        compare(Labels.groupText("status", "waiting"), "Waiting on others");
+        compare(Labels.groupText("repo", "Acme/api"), "Acme/api");
+        compare(Labels.groupText("owner", "Acme"), "Acme");
+        compare(Labels.groupText("reason", "new_comment"), "New comment");
+        compare(Labels.groupText("reason", "future_code"), "future_code");
+        compare(["review_requested", "team_requested", "assigned", "authored", "reviewed"].map(r => Labels.groupText("relation", r)),
+                ["Review requested", "Team review requested", "Assigned", "Authored", "Reviewed"]);
+        compare(["pr", "issue"].map(k => Labels.groupText("type", k)), ["PRs", "Issues"]);
+        compare(Labels.viewButtonText(["status", "repo"], "priority"), "View: Status → Repository · Priority");
+        compare(Labels.viewButtonText(["repo"], "oldest"), "View: Repository · Waiting longest");
+        compare(Labels.viewButtonText(["none"], "recent"), "View: No grouping · Most recent activity");
+    }
+
     // Mark as unseen: the menu toggle wording and the row line (no "Changed:" prefix).
     function test_unseen_texts() {
         compare(Labels.seenToggleText(true), "Mark seen");

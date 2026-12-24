@@ -233,6 +233,70 @@ function truncatedText(entry) {
     return i18n("Showing %1 of %2 items (%3)", entry.shown, entry.total, relationText(entry.relation));
 }
 
+// ---------------------------------------------------------------- grouping
+
+// In:  a grouping dimension (Filters.DIMENSIONS) or "none".
+// Out: its name in the View panel and button.
+function dimensionText(dimension) {
+    switch (dimension) {
+    case "none": return i18nc("no grouping at this level", "None");
+    case "status": return i18n("Status");
+    case "repo": return i18n("Repository");
+    case "owner": return i18n("Organization");
+    case "reason": return i18n("Reason");
+    case "relation": return i18n("Relation");
+    case "type": return i18n("Type");
+    }
+    return dimension ? String(dimension) : "";
+}
+
+function _noValueText(dimension) {
+    switch (dimension) {
+    case "status": return i18n("No status");
+    case "repo": return i18n("No repository");
+    case "owner": return i18n("No organization");
+    case "reason": return i18n("No reason");
+    case "relation": return i18n("No relation");
+    case "type": return i18n("No type");
+    }
+    return "";
+}
+
+// In:  `dimension` and `value` of a header entry of Filters.apply().
+// Out: the group name, "No reason" and the like for the empty value.
+function groupText(dimension, value) {
+    if (value === undefined || value === null || value === "")
+        return _noValueText(dimension);
+    switch (dimension) {
+    case "status": return sectionText(value);
+    case "reason": return reasonText({ code: value });
+    case "relation":
+        switch (value) {
+        case "authored": return i18n("Authored");
+        case "review_requested": return i18n("Review requested");
+        case "team_requested": return i18n("Team review requested");
+        case "reviewed": return i18n("Reviewed");
+        case "assigned": return i18n("Assigned");
+        }
+        break;
+    case "type":
+        switch (value) {
+        case "pr": return i18n("PRs");
+        case "issue": return i18n("Issues");
+        }
+        break;
+    }
+    return String(value);
+}
+
+// View button tooltip / accessible description: "View: Status → Repository · Priority".
+// In:  a grouping from Filters.normalizeGroupBy() and a sort order.
+function viewButtonText(groupBy, order) {
+    var names = (groupBy || []).filter(function (dimension) { return dimension !== "none"; }).map(dimensionText);
+    return i18nc("view button: grouping · sort order", "View: %1 · %2",
+                 names.length > 0 ? names.join(" → ") : i18n("No grouping"), sortText(order));
+}
+
 // ---------------------------------------------------------------- view filters and scope
 
 // Section header count: "5", or "2/5" while view filters hide some (US-023.AC-3).

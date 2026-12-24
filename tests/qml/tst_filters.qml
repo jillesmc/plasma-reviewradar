@@ -151,4 +151,307 @@ TestCase {
         compare(items[0].id, "N2");
         compare(Filters.apply(items, {}, "").visible.map(i => i.id), ids("priority"));
     }
+
+    // ------------------------------------------------------------ grouping
+
+    // One line per entry: "0 needs_me 1/2", "1 acme/api 1 [collapsed]" or the item id.
+    function outline(result) {
+        return result.entries.map(e => e.type === "item" ? e.item.id
+            : e.level + " " + e.value + " " + (e.visible === e.total ? e.total : e.visible + "/" + e.total)
+              + (e.collapsed ? " [collapsed]" : ""));
+    }
+
+    function grouped(items, groupBy, collapsed, sort) {
+        return Filters.apply(items, {}, "", sort || "priority", groupBy, collapsed);
+    }
+
+    function keyOf(result, level, value) {
+        return result.entries.filter(e => e.type === "header" && e.level === level && e.value === value)[0].key;
+    }
+
+    function test_ut301_default_grouping_is_todays_list_data() {
+        return [
+            { tag: "priority", ids: ["N2", "N1", "C1", "W1", "W2", "W3", "W4"] },
+            { tag: "recent", ids: ["N1", "N2", "C1", "W3", "W2", "W1", "W4"] },
+            { tag: "oldest", ids: ["N2", "N1", "C1", "W1", "W2", "W3", "W4"] },
+            { tag: "repo", ids: ["N1", "N2", "C1", "W2", "W4", "W3", "W1"] },
+            { tag: "created", ids: ["N1", "N2", "C1", "W4", "W2", "W1", "W3"] }
+        ];
+    }
+
+    function test_ut301_default_grouping_is_todays_list(row) {
+        const r = Filters.apply(sortable(), {}, "", row.tag);
+        const o = row.ids;
+        compare(outline(r), ["0 needs_me 2", o[0], o[1], "0 changed 1", o[2], "0 waiting 4", o[3], o[4], o[5], o[6]]);
+        compare(r.visible.map(i => i.id), o);
+        compare(outline(grouped(sortable(), ["status"], [], row.tag)), outline(r));
+        // the other fixtures: same rows as the `visible` list, one header per section with items
+        [mixed(), nine()].forEach(items => {
+            const other = Filters.apply(items, {}, "", row.tag);
+            compare(other.entries.filter(e => e.type === "item").map(e => e.key), other.visible.map(i => i.id));
+            other.entries.filter(e => e.type === "header").forEach(e =>
+                compare({ visible: e.visible, total: e.total }, other.sections[e.value]));
+        });
+    }
+
+    function test_ut301_no_grouping() {
+        // the sort order alone, across sections; priority is the snapshot order
+        compare(outline(grouped(sortable(), ["none"], [], "recent")), ["W3", "N1", "W2", "N2", "C1", "W1", "W4"]);
+        const reversed = sortable().reverse();
+        compare(outline(grouped(reversed, ["none"])), reversed.map(i => i.id));
+        compare(grouped([], ["none"]).entries, []);
+        compare(Filters.apply(null, {}, "").entries, []);
+    }
+
+    function test_ut302_entry_shape() {
+        const item = it("N1", "pr", "needs_me", "acme/api");
+        compare(grouped([item], ["status"]).entries, [
+            { type: "header", key: "status:needs_me", level: 0, dimension: "status", value: "needs_me",
+              visible: 1, total: 1, collapsed: false },
+            { type: "item", key: "N1", item: item }
+        ]);
+    }
+
+    function test_ut302_dimensions_data() {
+        return [
+            { tag: "status", groups: ["0 needs_me 1", "0 changed 1", "0 waiting 4"] },
+            { tag: "repo", groups: ["0 Zeta/app 1", "0 acme/api 3", "0 acme/cli 1", "0 beta 1"] },
+            { tag: "owner", groups: ["0 Zeta 1", "0 acme 4", "0 beta 1"] },
+            { tag: "reason", groups: ["0 ci_failing 1", "0 new_comment 1", "0 open 1", "0 a_new_code 1", "0 z_new_code 1", "0  1"] },
+            { tag: "relation", groups: ["0 review_requested 1", "0 team_requested 1", "0 assigned 1", "0 authored 1", "0 reviewed 1", "0  1"] },
+            { tag: "type", groups: ["0 pr 4", "0 issue 2"] }
+        ];
+    }
+
+    function test_ut302_dimensions(row) {
+        const items = [
+            it("1", "issue", "waiting", "acme/api", { reasons: [], relations: [] }),
+            it("2", "pr", "waiting", "ACME/api", { reasons: [{ code: "z_new_code" }], relations: ["reviewed"] }),
+            it("3", "pr", "changed", "acme/cli", { reasons: [{ code: "a_new_code" }], relations: ["authored", "reviewed"] }),
+            // main value: the first reason, and the first relation in relation order
+            it("4", "pr", "needs_me", "Zeta/app", { reasons: [{ code: "ci_failing" }, { code: "open" }], relations: ["authored", "review_requested"] }),
+            it("5", "issue", "waiting", "Acme/API", { reasons: [{ code: "open" }], relations: ["authored", "assigned"] }),
+            it("6", "pr", "waiting", "beta", { reasons: [{ code: "new_comment", login: "alice" }], relations: ["authored", "team_requested"] })
+        ];
+        const r = grouped(items, [row.tag]);
+        compare(outline(r).filter(line => line.indexOf("0 ") === 0), row.groups);
+        compare(r.entries.filter(e => e.type === "item").map(e => e.key).sort(), ["1", "2", "3", "4", "5", "6"]);
+    }
+
+    function test_ut302_missing_fields_and_odd_names() {
+        const r = grouped([{ id: "x" }, it("y", "pr", "waiting", "constructor/__proto__")], ["repo", "reason", "relation"]);
+        compare(outline(r), ["0 constructor/__proto__ 1", "1 open 1", "2 authored 1", "y", "0  1", "1  1", "2  1", "x"]);
+    }
+
+    // zeta/x has the only listed needs-me item.
+    function repos() {
+        return [
+            it("N", "pr", "needs_me", "zeta/x"), it("C", "pr", "changed", "acme/web"),
+            it("W1", "issue", "waiting", "beta/b"), it("W2", "pr", "waiting", "acme/api"), it("W3", "issue", "waiting", "zeta/x")
+        ];
+    }
+
+    function headers(result, level) {
+        return result.entries.filter(e => e.type === "header" && e.level === level).map(e => e.value);
+    }
+
+    function test_ut303_needs_me_groups_first() {
+        compare(headers(grouped(repos(), ["repo"]), 0), ["zeta/x", "acme/api", "acme/web", "beta/b"]);
+        compare(headers(grouped(repos(), ["owner"]), 0), ["zeta", "acme", "beta"]);
+        // inside a status every sibling is alike: A–Z
+        compare(headers(grouped(repos(), ["status", "repo"]), 1), ["zeta/x", "acme/web", "acme/api", "beta/b", "zeta/x"]);
+        // inside its parent: zeta/x needs me as a PR only
+        compare(outline(grouped(repos(), ["type", "repo"])),
+                ["0 pr 3", "1 zeta/x 1", "N", "1 acme/api 1", "W2", "1 acme/web 1", "C",
+                 "0 issue 2", "1 beta/b 1", "W1", "1 zeta/x 1", "W3"]);
+        // only listed items count
+        compare(headers(Filters.apply(repos(), { sections: ["changed", "waiting"] }, "", "", ["repo"]), 0),
+                ["acme/api", "acme/web", "beta/b", "zeta/x"]);
+        compare(headers(Filters.apply(repos(), { types: ["issue"] }, "", "", ["owner"]), 0), ["beta", "zeta"]);
+    }
+
+    // 260 items over every status, 7 repos of 3 owners and both types.
+    function many() {
+        const out = [];
+        for (let i = 0; i < 260; ++i)
+            out.push(it("M" + i, i % 3 ? "pr" : "issue", ["needs_me", "changed", "waiting"][i % 5 % 3], "own" + i % 7 % 3 + "/r" + i % 7));
+        return out;
+    }
+
+    function test_ut304_three_levels() {
+        const r = grouped(many(), ["owner", "status", "type"]);
+        const items = r.entries.filter(e => e.type === "item").map(e => e.key);
+        compare(items.length, 260);
+        compare(items.slice().sort(), many().map(i => i.id).sort());
+        const keys = r.entries.map(e => e.key);
+        compare(keys.filter((k, i) => keys.indexOf(k) === i).length, keys.length);
+        // pre-order: every entry sits in the open header one level up, and each header's
+        // direct children add up to its count
+        const open = [];
+        let checked = 0;
+        const close = depth => {
+            while (open.length > depth) {
+                const done = open.pop();
+                compare(done.children, done.header.total);
+                compare(done.header.visible, done.header.total);
+                ++checked;
+            }
+        };
+        r.entries.forEach(e => {
+            const depth = e.type === "item" ? 3 : e.level;
+            close(depth);
+            compare(open.length, depth);
+            if (depth > 0)
+                open[depth - 1].children += e.type === "item" ? 1 : e.total;
+            if (e.type === "header") {
+                compare(e.dimension, ["owner", "status", "type"][e.level]);
+                open.push({ header: e, children: 0 });
+            }
+        });
+        close(0);
+        compare(checked, r.entries.length - 260);
+    }
+
+    function test_ut305_counts_per_path() {
+        // the PR filter hides I_1 and I_2: their repos have no listed item left
+        compare(outline(Filters.apply(mixed(), { types: ["pr"] }, "", "", ["status", "repo"])),
+                ["0 needs_me 1", "1 acme/api 1", "PR_1", "0 changed 1", "1 acme/api 1", "PR_2",
+                 "0 waiting 1/3", "1 acme/cli 1", "PR_3"]);
+        compare(outline(Filters.apply(mixed(), {}, "PR_1", "", ["repo", "status"])),
+                ["0 acme/api 1/2", "1 needs_me 1", "PR_1"]);
+        compare(outline(Filters.apply(mixed(), { types: ["pr"] }, "PR_3", "", ["owner"])), ["0 acme 1/5", "PR_3"]);
+        compare(Filters.apply(mixed(), {}, "no such text", "", ["repo"]).entries, []);
+    }
+
+    function test_ut306_collapse_removes_the_subtree() {
+        const groupBy = ["repo", "status"];
+        const items = repos();
+        const all = grouped(items, groupBy);
+        compare(outline(all), ["0 zeta/x 2", "1 needs_me 1", "N", "1 waiting 1", "W3", "0 acme/api 1", "1 waiting 1", "W2",
+                               "0 acme/web 1", "1 changed 1", "C", "0 beta/b 1", "1 waiting 1", "W1"]);
+        const parent = keyOf(all, 0, "zeta/x");
+        const child = keyOf(all, 1, "needs_me");
+        // order, counts and the other groups stay
+        const noParent = grouped(items, groupBy, [parent]);
+        compare(outline(noParent), ["0 zeta/x 2 [collapsed]"].concat(outline(all).slice(5)));
+        const noChild = grouped(items, groupBy, [child]);
+        compare(outline(noChild), ["0 zeta/x 2", "1 needs_me 1 [collapsed]"].concat(outline(all).slice(3)));
+        compare(outline(grouped(items, groupBy, [child, parent])), outline(noParent));
+        [noParent, noChild].forEach(r => {
+            compare(r.visible, all.visible);
+            compare(r.hiddenIds, all.hiddenIds);
+            compare(r.sections, all.sections);
+        });
+        // every group collapsed: the headers remain
+        const none = grouped(items, groupBy, all.entries.filter(e => e.level === 0).map(e => e.key));
+        compare(none.entries.map(e => e.type), ["header", "header", "header", "header"]);
+        compare(none.visible.length, 5);
+    }
+
+    function test_ut307_normalize_group_by_data() {
+        return [
+            { tag: "valid", value: ["repo", "status"], out: ["repo", "status"] },
+            { tag: "unknown", value: ["bogus", "repo", "Status"], out: ["repo"] },
+            { tag: "repeated", value: ["repo", "repo", "type", "repo"], out: ["repo", "type"] },
+            { tag: "more than three", value: ["type", "bogus", "owner", "repo", "status"], out: ["type", "owner", "repo"] },
+            { tag: "empty list", value: [], out: ["status"] },
+            { tag: "empty text", value: "", out: ["status"] },
+            { tag: "unset", value: undefined, out: ["status"] },
+            { tag: "nothing valid", value: ["bogus", ""], out: ["status"] },
+            { tag: "none", value: ["none"], out: ["none"] },
+            { tag: "none with junk", value: ["bogus", "none"], out: ["none"] },
+            { tag: "none with a dimension", value: ["none", "repo"], out: ["repo"] },
+            { tag: "spaces", value: "repo, status ,type", out: ["repo", "status", "type"] }
+        ];
+    }
+
+    function test_ut307_normalize_group_by(row) {
+        compare(Filters.normalizeGroupBy(row.value), row.out);
+        compare(Filters.normalizeGroupBy(row.out), row.out);
+    }
+
+    function test_ut308_level_editing() {
+        const three = ["status", "repo", "type"];
+        // choose
+        compare(Filters.setGroupLevel(["status"], 1, "repo"), ["status", "repo"]);
+        compare(Filters.setGroupLevel(["none"], 0, "owner"), ["owner"]);
+        compare(Filters.setGroupLevel(three, 1, "reason"), ["status", "reason", "type"]);
+        compare(Filters.setGroupLevel(three, 1, "repo"), three);
+        // a dimension of a later level moves here and the rest moves up
+        compare(Filters.setGroupLevel(three, 0, "repo"), ["repo", "type"]);
+        compare(Filters.setGroupLevel(three, 0, "type"), ["type", "repo"]);
+        compare(Filters.setGroupLevel(three, 1, "type"), ["status", "type"]);
+        // none clears the later levels too
+        compare(Filters.setGroupLevel(three, 1, "none"), ["status"]);
+        compare(Filters.setGroupLevel(three, 0, "none"), ["none"]);
+        // not offered: used by an earlier level, disabled level, unknown value or level
+        compare(Filters.setGroupLevel(three, 1, "status"), three);
+        compare(Filters.setGroupLevel(["none"], 1, "repo"), ["none"]);
+        compare(Filters.setGroupLevel(["status"], 2, "repo"), ["status"]);
+        compare(Filters.setGroupLevel(three, 0, "bogus"), three);
+        compare(Filters.setGroupLevel(three, 3, "owner"), three);
+        compare(three, ["status", "repo", "type"]);
+    }
+
+    function test_ut308_level_choosers() {
+        const levels = Filters.groupLevels(["repo", "status"]);
+        compare(levels.map(l => l.value), ["repo", "status", "none"]);
+        compare(levels.map(l => l.enabled), [true, true, true]);
+        compare(levels[0].options, ["none", "status", "repo", "owner", "reason", "relation", "type"]);
+        compare(levels[1].options, ["none", "status", "owner", "reason", "relation", "type"]);
+        compare(levels[2].options, ["none", "owner", "reason", "relation", "type"]);
+        compare(Filters.groupLevels(["none"]).map(l => l.enabled), [true, false, false]);
+        compare(Filters.groupLevels(["type"]).map(l => l.enabled), [true, true, false]);
+    }
+
+    function test_ut309_collapse_keys() {
+        // one state per grouping
+        const byStatus = grouped(repos(), ["status"]);
+        const nested = grouped(repos(), ["status", "repo"]);
+        const key = keyOf(byStatus, 0, "waiting");
+        verify(key !== keyOf(nested, 0, "waiting"));
+        compare(outline(grouped(repos(), ["status", "repo"], [key])), outline(nested));
+        compare(keyOf(byStatus, 0, "waiting"), Filters.groupKey(["status"], ["waiting"]));
+        compare(keyOf(nested, 1, "beta/b"), Filters.groupKey(["status", "repo"], ["waiting", "beta/b"]));
+        // values with separators, commas, escapes and non-ASCII text do not collide
+        const paths = [["a/b", "c"], ["a", "b/c"], ["a", "b", "c"], ["a,b", "c"], ["a:b", "c"], ["a%002fb", "c"],
+                       ["", "a"], ["a", ""], ["a"], ["á", "c"], ["\ud800", "c"]];
+        const keys = paths.map(p => Filters.groupKey(["reason", "repo", "type"], p));
+        compare(keys.filter((k, i) => keys.indexOf(k) === i).length, paths.length);
+        keys.forEach(k => verify(/^[A-Za-z0-9_.%\/:-]+$/.test(k), k));
+        // the spelling of a repo does not change its key
+        compare(keyOf(grouped([it("1", "pr", "waiting", "ACME/Api")], ["repo"]), 0, "ACME/Api"), Filters.groupKey(["repo"], ["acme/api"]));
+    }
+
+    function test_ut309_toggle_and_cap() {
+        const list = ["repo:a", "repo:b"];
+        compare(Filters.toggleCollapsed(list, "repo:c"), ["repo:a", "repo:b", "repo:c"]);
+        compare(Filters.toggleCollapsed(list, "repo:a"), ["repo:b"]);
+        compare(Filters.toggleCollapsed(undefined, "repo:a"), ["repo:a"]);
+        compare(list, ["repo:a", "repo:b"]);
+        const full = [];
+        for (let i = 0; i < 200; ++i)
+            full.push("repo:r" + i);
+        const next = Filters.toggleCollapsed(full, "repo:new");
+        compare(next.length, 200);
+        compare([next[0], next[199]], ["repo:r1", "repo:new"]);
+        compare(Filters.toggleCollapsed(full, "repo:r5").length, 199);
+        // a hand-edited value: repeated, blank and too many
+        compare(Filters.normalizeCollapsed(["x", "x", " "].concat(full)).length, 200);
+    }
+
+    function test_ut309_legacy_import() {
+        const first = Filters.importCollapsedSections([], ["waiting", "bogus", "needs_me"]);
+        compare(first.collapsedSections, []);
+        compare(outline(grouped(repos(), ["status"], first.collapsedGroups)),
+                ["0 needs_me 1 [collapsed]", "0 changed 1", "C", "0 waiting 3 [collapsed]"]);
+        // only once: the cleared key imports nothing, also after the user expanded a group
+        compare(Filters.importCollapsedSections(first.collapsedGroups, first.collapsedSections), null);
+        compare(Filters.importCollapsedSections([], undefined), null);
+        // earlier entries stay and nothing is added twice
+        const again = Filters.importCollapsedSections(["repo:a"].concat(first.collapsedGroups), ["waiting"]);
+        compare(again.collapsedGroups, ["repo:a"].concat(first.collapsedGroups));
+        // only unknown names: still cleared
+        compare(Filters.importCollapsedSections([], ["bogus"]), { collapsedGroups: [], collapsedSections: [] });
+    }
 }

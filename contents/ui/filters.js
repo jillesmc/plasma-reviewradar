@@ -1,7 +1,8 @@
 .pragma library
-// View filters (ADR-003): pure functions over the snapshot `items`. They only
-// narrow the popup list; the icon counts, notifications and sounds never see
-// them. The backend learns about them only through `seen-all --except`.
+// View filters (ADR-003), sort order and grouping of the popup list: pure
+// functions over the snapshot `items`. They only shape the popup list; the icon
+// counts, notifications and sounds never see them. The backend learns about the
+// filters only through `seen-all --except`.
 // No Qt calls, so Qt Quick Test covers it (tests/qml/tst_filters.qml).
 //
 // A filter set is {types, relations, sections, reasons, repos}: each a list of
@@ -112,8 +113,8 @@ function matches(item, filters) {
 
 // ---------------------------------------------------------------- sort
 
-// Sort orders of the popup list (KConfig key `sortOrder`). Sections stay fixed
-// (Needs me → Changed → Waiting on others); the order applies inside each one.
+// Sort orders of the popup list (KConfig key `sortOrder`). The order applies
+// inside the innermost group, or to the whole list without grouping.
 //   priority  the snapshot order: reason severity, then most recent update;
 //   recent    most recent activity first (updatedAt descending);
 //   oldest    waiting longest first (updatedAt ascending);
@@ -158,39 +159,306 @@ function _compare(a, b, order) {
     return 0; // priority: keep the snapshot order
 }
 
-// The items in section order, sorted by `order` inside each section (a new
-// array; stable: ties keep the snapshot order).
-function sorted(items, order) {
+// The items sorted by `order` alone (stable: ties keep the snapshot order), as
+// new rows {item, index}.
+function _sortedRows(items, order) {
     var mode = normalizeSort(order);
-    var rank = function (item) {
-        var at = SECTIONS.indexOf(item.section);
-        return at < 0 ? SECTIONS.length : at;
-    };
     return (items || []).map(function (item, index) { return { item: item, index: index }; })
-        .sort(function (a, b) {
-            return rank(a.item) - rank(b.item) || _compare(a.item, b.item, mode) || a.index - b.index;
-        })
-        .map(function (entry) { return entry.item; });
+        .sort(function (a, b) { return _compare(a.item, b.item, mode) || a.index - b.index; });
+}
+
+// The rows in section order, keeping their order inside each section; unknown
+// sections go last, together.
+function _bySection(rows) {
+    var buckets = SECTIONS.map(function () { return []; }).concat([[]]);
+    rows.forEach(function (row) {
+        var at = SECTIONS.indexOf(row.item.section);
+        buckets[at < 0 ? SECTIONS.length : at].push(row);
+    });
+    return Array.prototype.concat.apply([], buckets);
+}
+
+// The items in section order, sorted by `order` inside each section (a new array).
+function sorted(items, order) {
+    return _bySection(_sortedRows(items, order)).map(function (row) { return row.item; });
+}
+
+// ---------------------------------------------------------------- grouping
+
+// Grouping dimensions (KConfig key `groupBy`): 1-3 of them in level order, or
+// the token NO_GROUPING alone. An empty list never means "no grouping": KConfig
+// may read it back as the default.
+var DIMENSIONS = ["status", "repo", "owner", "reason", "relation", "type"];
+var NO_GROUPING = "none";
+var MAX_LEVELS = 3;
+
+// Group orders. REASON_ORDER is a copy of SEVERITY in contents/code/radar/classify.py
+// (tests/test_classify.py fails when they differ).
+var REASON_ORDER = [
+    "review_requested", "team_review", "changes_requested", "ci_failing", "conflict",
+    "ready_to_merge", "new_comment", "assigned",
+    "awaiting_review", "checks_running", "checking_mergeable", "awaiting_author", "open"
+];
+var RELATION_ORDER = ["review_requested", "team_requested", "assigned", "authored", "reviewed"];
+var KIND_ORDER = ["pr", "issue"];
+
+// In:  a stored `groupBy` value (list or comma-separated string, maybe hand-edited).
+// Out: the grouping in its stored form: a new array of 1-3 distinct dimensions, or
+//      ["none"]. Nothing valid gives ["status"]. Normalizing twice changes nothing.
+function normalizeGroupBy(value) {
+    var tokens = _list(value).map(function (token) { return token.trim(); });
+    var out = [];
+    for (var i = 0; i < tokens.length && out.length < MAX_LEVELS; ++i) {
+        if (DIMENSIONS.indexOf(tokens[i]) >= 0 && out.indexOf(tokens[i]) < 0)
+            out.push(tokens[i]);
+    }
+    if (out.length > 0)
+        return out;
+    return [tokens.indexOf(NO_GROUPING) >= 0 ? NO_GROUPING : "status"];
+}
+
+// Dimensions of a grouping in level order; empty without grouping.
+function _dimensions(groupBy) {
+    return normalizeGroupBy(groupBy).filter(function (dimension) { return dimension !== NO_GROUPING; });
+}
+
+// In:  a grouping (any form normalizeGroupBy accepts).
+// Out: the MAX_LEVELS level choosers of the View panel, [{value, enabled, options}]:
+//      value    the level's dimension, or "none";
+//      enabled  false while the level before it is "none";
+//      options  "none" plus the dimensions no earlier level uses.
+function groupLevels(groupBy) {
+    var dims = _dimensions(groupBy);
+    var out = [];
+    for (var level = 0; level < MAX_LEVELS; ++level) {
+        var earlier = dims.slice(0, level);
+        out.push({
+            value: level < dims.length ? dims[level] : NO_GROUPING,
+            enabled: level <= dims.length,
+            options: [NO_GROUPING].concat(DIMENSIONS.filter(function (d) { return earlier.indexOf(d) < 0; }))
+        });
+    }
+    return out;
+}
+
+// In:  a grouping, a level (0-2) and the option chosen for it in groupLevels().
+// Out: the new grouping, in stored form. "none" also clears the later levels; a
+//      dimension used by a later level leaves it and the rest moves up. A choice
+//      that groupLevels() does not offer changes nothing.
+function setGroupLevel(groupBy, level, value) {
+    var dims = _dimensions(groupBy);
+    var chooser = groupLevels(groupBy)[level];
+    if (chooser && chooser.enabled && chooser.options.indexOf(value) >= 0) {
+        var later = dims.slice(level + 1).filter(function (d) { return d !== value; });
+        dims = dims.slice(0, level);
+        if (value !== NO_GROUPING)
+            dims = dims.concat([value], later);
+    }
+    return dims.length > 0 ? dims : [NO_GROUPING];
+}
+
+// The main value of an item in a dimension: the group it is listed under.
+// "" means it has none; repositories and owners are lower-cased.
+function _groupValue(item, dimension) {
+    switch (dimension) {
+    case "status":
+        return String(item.section || "");
+    case "repo":
+        return String(item.repo || "").toLowerCase();
+    case "owner":
+        return String(item.repo || "").toLowerCase().split("/")[0];
+    case "reason": {
+        var first = (item.reasons || [])[0];
+        return String((first && first.code) || "");
+    }
+    case "relation": {
+        var relations = item.relations || [];
+        for (var i = 0; i < RELATION_ORDER.length; ++i) {
+            if (relations.indexOf(RELATION_ORDER[i]) >= 0)
+                return RELATION_ORDER[i];
+        }
+        return "";
+    }
+    case "type":
+        return String(item.kind || "");
+    }
+    return "";
+}
+
+// Compare two sibling groups. Repositories and owners: groups with a listed
+// needs-me item first. Other dimensions: their fixed order, then unknown
+// values. Ties are A–Z, with the empty value last.
+function _compareGroups(a, b, dimension) {
+    var order = { status: SECTIONS, reason: REASON_ORDER, relation: RELATION_ORDER, type: KIND_ORDER }[dimension];
+    var rank = function (group) {
+        if (!order)
+            return group.needsMe ? 0 : 1;
+        var at = order.indexOf(group.value);
+        return at < 0 ? order.length : at;
+    };
+    if (rank(a) !== rank(b))
+        return rank(a) - rank(b);
+    if (a.value === "" || b.value === "")
+        return a.value === b.value ? 0 : (a.value === "" ? 1 : -1);
+    return a.value < b.value ? -1 : (a.value > b.value ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- collapse
+
+// Most entries kept in the KConfig key `collapsedGroups`; the oldest go first.
+var MAX_COLLAPSED = 200;
+
+// One part of a group key: every character but A-Z a-z 0-9 _ . - becomes %XXXX,
+// so no value can contain a separator or the comma of a KConfig list.
+function _escapePart(value) {
+    return String(value).replace(/[^A-Za-z0-9_.\-]/g, function (c) {
+        return "%" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+    });
+}
+
+function _keyPrefix(dims) {
+    return dims.join("/") + ":";
+}
+
+// In:  a grouping and the group's values from the outermost level down to it.
+// Out: its opaque key "<dimensions>:<values>", e.g. "status/repo:needs_me/acme%002fapi".
+//      The key names the whole grouping, so each grouping has its own collapse state.
+function groupKey(groupBy, values) {
+    return _keyPrefix(_dimensions(groupBy)) + values.map(_escapePart).join("/");
+}
+
+// In:  a stored `collapsedGroups` value.
+// Out: a new array of distinct keys, oldest first, at most MAX_COLLAPSED (the newest).
+function normalizeCollapsed(value) {
+    return _list(value).slice(-MAX_COLLAPSED);
+}
+
+// In:  a stored `collapsedGroups` value and the key of a header entry.
+// Out: the new value to store, with that group collapsed or expanded.
+function toggleCollapsed(collapsed, key) {
+    return normalizeCollapsed(toggled(normalizeCollapsed(collapsed), key));
+}
+
+// One-time import of the legacy `collapsedSections`.
+// In:  the stored `collapsedGroups` and `collapsedSections` values.
+// Out: null when there is nothing to import, else the two values to store,
+//      {collapsedGroups, collapsedSections: []}. Store collapsedGroups first:
+//      clearing collapsedSections is what makes the import happen once.
+function importCollapsedSections(collapsed, sections) {
+    var legacy = _list(sections).map(function (section) { return section.trim(); });
+    if (legacy.length === 0)
+        return null;
+    var keys = normalizeCollapsed(collapsed);
+    SECTIONS.forEach(function (section) {
+        var key = groupKey(["status"], [section]);
+        if (legacy.indexOf(section) >= 0 && keys.indexOf(key) < 0)
+            keys.push(key);
+    });
+    return { collapsedGroups: normalizeCollapsed(keys), collapsedSections: [] };
 }
 
 // ---------------------------------------------------------------- apply
 
-// Apply filters and search to the snapshot items, sorted by `sort` inside each
-// section (snapshot order for "priority" or no sort). Returns:
-//   visible     the items to list;
+function _newGroup(key, value) {
+    return { key: key, value: value, label: value, visible: 0, total: 0, needsMe: false,
+             children: [], byValue: {}, items: [] };
+}
+
+// Spelling to show per lower-cased repository and owner: the first in the snapshot.
+function _spellings(items) {
+    var out = { repo: {}, owner: {} };
+    items.forEach(function (item) {
+        var repo = String(item.repo || "");
+        var owner = repo.split("/")[0];
+        // "=" keeps names such as "constructor" off the object's own members.
+        var repoKey = "=" + repo.toLowerCase(), ownerKey = "=" + owner.toLowerCase();
+        if (out.repo[repoKey] === undefined)
+            out.repo[repoKey] = repo;
+        if (out.owner[ownerKey] === undefined)
+            out.owner[ownerKey] = owner;
+    });
+    return out;
+}
+
+// Group tree of the sorted rows {item, listed}: every row counts in the total of
+// each group on its path, listed rows also in `visible`; the innermost group
+// holds its listed items in row order.
+function _groupTree(rows, items, dims) {
+    var root = _newGroup("", "");
+    var spellings = _spellings(items);
+    rows.forEach(function (row) {
+        var group = root;
+        dims.forEach(function (dimension, level) {
+            var value = _groupValue(row.item, dimension);
+            var child = group.byValue["=" + value];
+            if (!child) {
+                child = _newGroup((level === 0 ? _keyPrefix(dims) : group.key + "/") + _escapePart(value), value);
+                if (spellings[dimension])
+                    child.label = spellings[dimension]["=" + value];
+                group.byValue["=" + value] = child;
+                group.children.push(child);
+            }
+            child.total += 1;
+            if (row.listed) {
+                child.visible += 1;
+                if (row.item.section === "needs_me")
+                    child.needsMe = true;
+            }
+            group = child;
+        });
+        if (row.listed)
+            group.items.push(row.item);
+    });
+    return root;
+}
+
+// Append the entries under `group` to `out`, in display order.
+function _flatten(group, level, dims, collapsed, out) {
+    if (level === dims.length) {
+        group.items.forEach(function (item) { out.push({ type: "item", key: item.id, item: item }); });
+        return;
+    }
+    group.children.filter(function (child) { return child.visible > 0; })
+        .sort(function (a, b) { return _compareGroups(a, b, dims[level]); })
+        .forEach(function (child) {
+            var isCollapsed = collapsed["=" + child.key] === true;
+            out.push({ type: "header", key: child.key, level: level, dimension: dims[level], value: child.label,
+                       visible: child.visible, total: child.total, collapsed: isCollapsed });
+            if (!isCollapsed)
+                _flatten(child, level + 1, dims, collapsed, out);
+        });
+}
+
+// Apply filters and search to the snapshot items, sorted by `sort` (snapshot
+// order for "priority" or no sort) and grouped by `groupBy` (a stored value;
+// none given means status), with the groups in `collapsed` (a stored
+// `collapsedGroups` value) closed. Returns:
+//   visible     the items the filters and search let through, in section order,
+//               those inside collapsed groups included;
 //   hidden      how many the persisted filters hide (the "N hidden by filters" banner);
 //   hiddenIds   every id not listed, by filters or search (`seen-all --except`);
 //   total       how many items the snapshot lists;
 //   sections    {needs_me: {visible, total}, changed: …, waiting: …};
-//   anyChanged  listed items with changed=true (enables Mark all as seen).
-function apply(items, filters, search, sort) {
-    items = sorted(items, sort);
+//   anyChanged  listed items with changed=true (enables Mark all as seen);
+//   entries     the rows of the grouped list from top to bottom, each header before
+//               its subtree, without empty groups and the content of collapsed ones:
+//     {type: "header", key, level, dimension, value, visible, total, collapsed}
+//         key        stable opaque key (groupKey), the argument of toggleCollapsed();
+//         level      0 for the outermost;
+//         value      the code of the group ("" for none), or for repo and owner the
+//                    name to show; Labels.groupText(dimension, value) is its text;
+//         visible    listed items in this group; total counts the hidden ones too.
+//     {type: "item", key, item}
+//         key        the item id; item is the snapshot item.
+function apply(items, filters, search, sort, groupBy, collapsed) {
+    items = items || [];
+    var rows = _sortedRows(items, sort);
     var f = normalize(filters);
-    var out = { visible: [], hidden: 0, hiddenIds: [], total: items.length, sections: {}, anyChanged: 0 };
+    var out = { visible: [], hidden: 0, hiddenIds: [], total: items.length, sections: {}, anyChanged: 0, entries: [] };
     for (var s = 0; s < SECTIONS.length; ++s)
         out.sections[SECTIONS[s]] = { visible: 0, total: 0 };
-    for (var i = 0; i < items.length; ++i) {
-        var item = items[i];
+    _bySection(rows).forEach(function (row) {
+        var item = row.item;
         var counts = out.sections[item.section];
         if (!counts)
             counts = out.sections[item.section] = { visible: 0, total: 0 };
@@ -198,7 +466,8 @@ function apply(items, filters, search, sort) {
         var passes = matches(item, f);
         if (!passes)
             out.hidden += 1;
-        if (passes && searchMatches(item, search)) {
+        row.listed = passes && searchMatches(item, search);
+        if (row.listed) {
             out.visible.push(item);
             counts.visible += 1;
             if (item.changed)
@@ -206,7 +475,11 @@ function apply(items, filters, search, sort) {
         } else {
             out.hiddenIds.push(item.id);
         }
-    }
+    });
+    var dims = _dimensions(groupBy);
+    var closed = {};
+    normalizeCollapsed(collapsed).forEach(function (key) { closed["=" + key] = true; });
+    _flatten(_groupTree(rows, items, dims), 0, dims, closed, out.entries);
     return out;
 }
 
