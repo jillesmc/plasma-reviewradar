@@ -17,6 +17,7 @@
 #   qml-module-org-kde-kitemmodels            org.kde.kitemmodels, needed by plasmoidviewer's own
 #                                             settings dialog (not by the config smoke test)
 #   qml-module-qt-labs-platform               Qt.labs.platform 1.1 FileDialog (custom sound file)
+#   qdbus-qt5                                 qdbus, the backend's Do Not Disturb reader on Plasma 5
 FROM debian:12
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -57,11 +58,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends plasma-desktop \
  && rm -rf /var/lib/apt/lists/*
 
-# Separate layer: modules added after the base image (settings dialog, file dialog).
+# Separate layer: packages added after the base image (settings dialog, file
+# dialog, qdbus for Do Not Disturb).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       qml-module-org-kde-kitemmodels \
       qml-module-qt-labs-platform \
+      qdbus-qt5 \
  && rm -rf /var/lib/apt/lists/*
 
 # Qt5 tools live outside PATH on Debian (qtchooser wrappers need QT_SELECT).

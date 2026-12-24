@@ -94,7 +94,8 @@ there must be a newer version.
   `gh auth login` (check with `gh auth status`). The widget uses its active
   account for the configured host.
 - Python 3 (standard library only).
-- `qdbus6` (Qt 6 tools), used to read the Do Not Disturb state.
+- `qdbus6` (Qt 6 tools), or `qdbus` (Qt 5) on Plasma 5, used to read the Do Not
+  Disturb state.
 - Optional: libcanberra's `canberra-gtk-play` for sounds. Without it, sound
   is off and the settings page says why.
 <!-- /pw:requirements -->
@@ -151,10 +152,8 @@ plasmashell as above. From source, build the package first
 
 ![Review Radar on Plasma 5.27](docs/screenshots/plasma5-full.png)
 
-Known Plasma 5 gap: **Do Not Disturb is not detected.** The backend reads it
-with `qdbus6`, which Plasma 5 systems do not have (Debian 12 only ships Qt 5's
-`qdbus`). Sounds still play while Do Not Disturb is on. Plasma still holds back
-the notification popups.
+The Plasma 5 package has the same features as the Plasma 6 one; there are no
+known gaps.
 
 ## Development
 

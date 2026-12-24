@@ -38,16 +38,18 @@ meta_version=$(meta Version) || fail "metadata.json lacks KPlugin.Version"
 [[ $version == "$meta_version" ]] \
     || fail "version $version does not match KPlugin.Version $meta_version in metadata.json"
 
-# Syntax check of the backend without writing __pycache__ into the tree.
-python3 - <<'EOF' || fail "backend does not compile"
-import pathlib, sys
+# Byte-compile the backend (python3 -m py_compile semantics) into a temporary
+# directory, so no __pycache__ lands in the tree or in either package.
+python3 - <<'EOF' || fail "backend does not compile (see the error above)"
+import pathlib, py_compile, sys, tempfile
 bad = 0
-for path in sorted(pathlib.Path("contents").rglob("*.py")):
-    try:
-        compile(path.read_bytes(), str(path), "exec")
-    except SyntaxError as exc:
-        print(exc, file=sys.stderr)
-        bad = 1
+with tempfile.TemporaryDirectory() as tmp:
+    for i, path in enumerate(sorted(pathlib.Path("contents").rglob("*.py"))):
+        try:
+            py_compile.compile(str(path), cfile=str(pathlib.Path(tmp, "%d.pyc" % i)), doraise=True)
+        except py_compile.PyCompileError as exc:
+            print(exc.msg, file=sys.stderr)
+            bad = 1
 sys.exit(bad)
 EOF
 
