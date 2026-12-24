@@ -25,9 +25,6 @@ import "configpages.js" as ConfigPages
 //
 // Plasma 5.27 variant (plasma5/overlay.json): the executable engine is
 // PlasmaCore.DataSource (Plasma5Support does not exist on Plasma 5).
-// labels.js gets the dialog's i18n functions themselves, not closures over this
-// page: the Plasma 5 dialog destroys the page it leaves, and closures over a
-// destroyed page throw ("i18nc is not defined") when the next page's bindings call them.
 KCM.SimpleKCM {
     id: page
 
@@ -46,9 +43,11 @@ KCM.SimpleKCM {
     readonly property bool fastChecksUnavailable: ConfigPages.fastChecksUnavailable(radarState)
 
     Component.onCompleted: {
-        Labels.install(i18n, i18nc, i18np);
+        Labels.install(i18n, i18nc, i18np, page);
         stateSource.connectSource(ConfigPages.stateCommand(scriptPath, savedHost, String(Plasmoid.id)));
     }
+    // labels.js: the dialog destroys the page it leaves; take its i18n functions back.
+    Component.onDestruction: Labels.uninstall(page)
 
     PlasmaCore.DataSource {
         id: stateSource

@@ -71,7 +71,8 @@ EOF
 rc=0
 qmltestrunner -input "$tmp/tst_config.qml" >"$tmp/out.log" 2>&1 || rc=$?
 cat "$tmp/out.log"
-hits=$(grep -E "file://[^ ]*${PKG//./\\.}" "$tmp/out.log" || true)
+# Qt Quick Layouts' "Detected recursive rearrange" names no file; only the pages log it here.
+hits=$(grep -E "file://[^ ]*${PKG//./\\.}|Detected recursive rearrange" "$tmp/out.log" || true)
 if [[ -n $hits ]]; then
     echo "config-smoke: FAIL: QML errors/warnings from the package:" >&2
     printf '%s\n' "$hits" >&2

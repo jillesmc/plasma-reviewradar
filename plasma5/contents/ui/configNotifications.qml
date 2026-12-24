@@ -42,9 +42,6 @@ import "configpages.js" as ConfigPages
 // that local is a `var`. Qt 5.15 inline components do not see the file's JS
 // imports (they are null there), so SoundGroup reaches ConfigPages and Labels
 // through the page's configPages/labels properties.
-// labels.js gets the dialog's i18n functions themselves, not closures over this
-// page: the Plasma 5 dialog destroys the page it leaves, and closures over a
-// destroyed page throw ("i18nc is not defined") when the next page's bindings call them.
 KCM.SimpleKCM {
     id: page
 
@@ -151,13 +148,15 @@ KCM.SimpleKCM {
     }
 
     Component.onCompleted: {
-        Labels.install(i18n, i18nc, i18np);
+        Labels.install(i18n, i18nc, i18np, page);
         check("", "needs_me"); // player availability
         lister.connectSource(ConfigPages.listSoundsCommand(scriptPath));
         checkFile(cfg_soundNeedsMeSource, "needs_me");
         checkFile(cfg_soundChangedSource, "changed");
         checkFile(cfg_soundWaitingSource, "waiting");
     }
+    // labels.js: the dialog destroys the page it leaves; take its i18n functions back.
+    Component.onDestruction: Labels.uninstall(page)
 
     PlasmaCore.DataSource {
         id: checker

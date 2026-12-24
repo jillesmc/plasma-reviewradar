@@ -95,13 +95,15 @@ KCM.SimpleKCM {
     }
 
     Component.onCompleted: {
-        Labels.install((...a) => i18n(...a), (...a) => i18nc(...a), (...a) => i18np(...a));
+        Labels.install(i18n, i18nc, i18np, page);
         check("", "needs_me"); // player availability
         lister.connectSource(ConfigPages.listSoundsCommand(scriptPath));
         checkFile(cfg_soundNeedsMeSource, "needs_me");
         checkFile(cfg_soundChangedSource, "changed");
         checkFile(cfg_soundWaitingSource, "waiting");
     }
+    // labels.js: the dialog destroys the page it leaves; take its i18n functions back.
+    Component.onDestruction: Labels.uninstall(page)
 
     P5Support.DataSource {
         id: checker

@@ -15,15 +15,15 @@
     "base_sha256": "979ac93e4ae9e6146fb105c7280f666a0879d74408e60a663a8912d031950f14"
   },
   "contents/ui/configGeneral.qml": {
-    "base_sha256": "53a066ad8c65e32a1ff8be3b1b5bb53ebe3dc150506f3cb1af8292e3e90dba22"
+    "base_sha256": "42c3f557091231490a1f3065a72446070f7c17a2dd8315218d930cb8bc9614fa"
   },
   "contents/ui/configMuted.qml": {
-    "base_sha256": "17edcd773d02eabf219f758566496dab9f7aa234d69ed16f353bc565026e6c93"
+    "base_sha256": "e642a0f73c503ad1beb0ba044487270369f4e506ad00dc0c5050cb7f61ce832f"
   },
   "contents/ui/configNotifications.qml": {
-    "base_sha256": "ddda348cb1ed761b9ba96a653598a0c0532acdfcabe39a959af79f8ac435e47c"
+    "base_sha256": "8b29f559cadf15d066915f54606ac2f3b39f9f6c458aa4c54479619b665eb17d"
   },
   "contents/ui/main.qml": {
-    "base_sha256": "2f981f50075ed0fe219dce200b4dd839c80c7f870976ee1a85fd22796ca829f0"
+    "base_sha256": "1764014dc90dab85c23599073e05b9a4931a89175c2b1050109fdacda13b6557"
   }
 }

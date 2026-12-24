@@ -4,9 +4,15 @@
 // through i18n()/i18nc()/i18np(), and formats times with Qt.locale().
 //
 // A `.pragma library` script has no QML context, so the KLocalizedContext
-// translation functions are handed in once by main.qml through install().
+// translation functions are handed in through install(). Every widget instance
+// and settings page in one QML engine shares this script, so each installs its
+// own functions with itself as owner and uninstalls them in
+// Component.onDestruction; the last installed owner that is still alive is used.
+// A destroyed page or widget therefore never leaves behind functions whose QML
+// context is gone (they throw "i18n is not defined").
 // Without install() (unit tests) a plain %1-substitution fallback is used.
 
+var _installed = []; // [{ owner, tr, trc, trp }], the last one is active
 var _tr = null;
 var _trc = null;
 var _trp = null;
@@ -14,10 +20,33 @@ var _trp = null;
 // Locale.ShortFormat; the Locale enum is not reachable from a library script.
 var SHORT_FORMAT = 1;
 
-function install(tr, trc, trp) {
-    _tr = tr;
-    _trc = trc;
-    _trp = trp;
+function _activate() {
+    var top = _installed.length ? _installed[_installed.length - 1] : null;
+    _tr = top ? top.tr : null;
+    _trc = top ? top.trc : null;
+    _trp = top ? top.trp : null;
+}
+
+function _remove(owner) {
+    _installed = _installed.filter(function (entry) { return entry.owner !== owner; });
+}
+
+// install(i18n, i18nc, i18np, owner): owner is the installing component, which calls
+// uninstall(owner) when it is destroyed. Without an owner (tests) the functions
+// replace every installed set; install(null, null, null) restores the fallback.
+function install(tr, trc, trp, owner) {
+    if (owner === undefined || owner === null)
+        _installed = [];
+    else
+        _remove(owner);
+    if (tr)
+        _installed.push({ owner: owner, tr: tr, trc: trc, trp: trp });
+    _activate();
+}
+
+function uninstall(owner) {
+    _remove(owner);
+    _activate();
 }
 
 function _subst(text, args) {

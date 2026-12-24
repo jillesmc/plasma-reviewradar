@@ -594,7 +594,9 @@ PlasmaExtras.Representation {
         ColumnLayout {
             id: loadingBox
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 2
+            // Never 0 or less (here and in the placeholders below): while the popup is still
+            // 0 wide, Qt 5.15 layouts with wrapping text warn "Detected recursive rearrange".
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 2)
             visible: view.placeholderState === "loading"
             spacing: Kirigami.Units.largeSpacing
 
@@ -613,7 +615,7 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: allClearMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "all_clear"
             iconName: "checkmark"
             text: i18n("All clear")
@@ -623,7 +625,7 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: noMatchesMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "no_matches"
             iconName: "view-filter"
             text: i18n("No items match your filters")
@@ -637,7 +639,7 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: ghMissingMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "gh_missing"
             iconName: "dialog-error"
             text: i18n("GitHub CLI not found")
@@ -647,7 +649,7 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: signedOutMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "signed_out"
             iconName: "dialog-password"
             text: i18n("Not signed in to GitHub")
@@ -662,7 +664,7 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: errorMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "error"
             iconName: "dialog-warning"
             text: view.error && view.error.code === "backend_crashed" ? view.errorLine : i18n("Could not reach GitHub")

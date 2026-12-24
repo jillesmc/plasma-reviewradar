@@ -139,12 +139,15 @@ load_pass() {
     [[ -s $shot ]] && echo "screenshot: ${shot#"$ROOT"/}" || echo "run-checks: no screenshot"
     ((rc == 0)) || fail "load test ($name): plasmoidviewer did not stay up (see ${viewer_log#"$ROOT"/})"
 
-    # Any QML message from the widget fails: `qml:` console lines and file:
-    # diagnostics (errors and warnings) that point into the package.
+    # Any QML message from the widget fails: `qml:` console lines, file:
+    # diagnostics (errors and warnings) that point into the package, and Qt Quick
+    # Layouts' "Detected recursive rearrange" (it names no file; plasmoidviewer
+    # with an empty applet logs none, so in this run it comes from the widget).
     local hits
     id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["KPlugin"]["Id"])' "$pkg/metadata.json")
     # plasmoidviewer's own shell logs these two `qml:` lines on every start.
-    hits=$(grep -E "(^|[[:space:]])qml: |file://[^ ]*(${pkg//./\\.}|${id//./\\.})" "$viewer_log" \
+    hits=$(grep -E "(^|[[:space:]])qml: |file://[^ ]*(${pkg//./\\.}|${id//./\\.})|Detected recursive rearrange" \
+        "$viewer_log" \
         | grep -Ev '^qml: (View QML loaded|New Containment: ContainmentInterface\(0x[0-9a-f]+\))$' || true)
     if [[ -n $hits ]]; then
         printf '%s\n' "$hits"

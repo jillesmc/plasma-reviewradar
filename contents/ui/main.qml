@@ -73,7 +73,10 @@ PlasmoidItem {
         Qt.resolvedUrl("../code/radar.py").toString().replace(/^file:\/\//, ""))
     readonly property string instanceId: String(Plasmoid.id)
 
-    Component.onCompleted: Labels.install((...a) => i18n(...a), (...a) => i18nc(...a), (...a) => i18np(...a))
+    // labels.js is shared by every widget instance and settings page in the engine:
+    // install this instance's i18n functions, and take them back when it is removed.
+    Component.onCompleted: Labels.install(i18n, i18nc, i18np, root)
+    Component.onDestruction: Labels.uninstall(root)
 
     // A new host is a new account: drop the old view and poll at once.
     onConfigHostChanged: {

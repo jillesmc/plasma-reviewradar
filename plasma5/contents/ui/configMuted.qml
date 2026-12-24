@@ -15,10 +15,7 @@ import "command.js" as Command
 // backend confirms. The popup shows the item again on its next tick.
 //
 // Plasma 5.27 variant (plasma5/overlay.json): the executable engine is
-// PlasmaCore.DataSource (Plasma5Support does not exist on Plasma 5). Like
-// configGeneral and configNotifications, the page hands labels.js the dialog's
-// i18n functions themselves: the Plasma 5 dialog destroys the page it leaves, and
-// closures over a destroyed page throw ("i18nc is not defined") when called.
+// PlasmaCore.DataSource (Plasma5Support does not exist on Plasma 5).
 KCM.ScrollViewKCM {
     id: page
 
@@ -66,9 +63,11 @@ KCM.ScrollViewKCM {
     }
 
     Component.onCompleted: {
-        Labels.install(i18n, i18nc, i18np);
+        Labels.install(i18n, i18nc, i18np, page);
         reload();
     }
+    // labels.js: the dialog destroys the page it leaves; take its i18n functions back.
+    Component.onDestruction: Labels.uninstall(page)
 
     ListModel {
         id: mutedModel
@@ -127,7 +126,8 @@ KCM.ScrollViewKCM {
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            // Never 0 or less: Qt 5.15 layouts warn \"Detected recursive rearrange\" while the view is 0 wide.
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: page.status !== "loading" && (page.status === "error" || mutedModel.count === 0)
             icon.name: page.status === "error" ? "dialog-warning" : "notifications"
             text: page.status === "error" ? i18n("Could not read the muted items") : i18n("No muted items")
