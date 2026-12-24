@@ -86,7 +86,8 @@ step_qmltest() {
     need_plasma5_tool qmltest
     say "qmltest: rewrite-tests + qmltestrunner (Qt $(qmake -query QT_VERSION 2>/dev/null || echo 5))"
     python3 tools/plasma5.py rewrite-tests
-    QT_QPA_PLATFORM=offscreen qmltestrunner -input build/plasma5-tests
+    # Software Qt Quick: tst_menus opens a window, and offscreen Qt 5 has no GL.
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input build/plasma5-tests
 }
 
 step_qmllint() {
