@@ -217,6 +217,14 @@ docker build -t reviewradar-plasma5 docker/plasma5
 docker run --rm -v "$PWD":/src -w /src reviewradar-plasma5 docker/plasma5/run-checks.sh
 ```
 
+### CI
+
+CI runs the full suites once per code state. `tools/ci_plan.py` skips them on
+`main` when an identical tree already passed, and runs only quick checks when
+nothing but release files or documentation changed. The job summary shows the
+decision and links the run it relies on. To run everything, start the workflow
+by hand.
+
 ### Releases
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/).

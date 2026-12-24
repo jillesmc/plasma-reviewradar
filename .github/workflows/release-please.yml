@@ -1,12 +1,17 @@
 # Conventional Commits on main -> release PR (CHANGELOG + KPlugin.Version bump).
 # Merging that PR creates the tag + GitHub Release with both .plasmoid files
 # (-plasma6 and -plasma5) attached.
-# The test and test-plasma5 jobs must pass before release-please runs, so a red
-# main never opens a release PR, tags a version or attaches a package.
-# Pull requests into main run only test and test-plasma5, with a read-only
-# token; release-please runs only for main itself (push, or a manual run on
-# main). A newer push to a pull request cancels its older run; main runs are
-# never cancelled.
+# Each code state is tested once. The plan job (tools/ci_plan.py) picks a mode:
+#   full   test and test-plasma5: a pull request that changes code, a manual
+#          run, a main tree that no run has tested, and any doubt
+#   skip   neither: an identical tree already passed both
+#   quick  only the quick job: nothing but release files or documentation
+#          differs from a tree that passed both
+# release-please runs only for main itself (push, or a manual run on main), and
+# only after the suites passed or the plan skipped them, so a red main never
+# opens a release PR, tags a version or attaches a package. Pull requests get a
+# read-only token. A newer push to a pull request cancels its older run; main
+# runs are never cancelled.
 name: release-please
 
 on:
@@ -26,7 +31,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # look up earlier runs and their jobs
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      # Full history: the plan compares this tree with earlier main commits.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        name: Decide which checks this tree needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_plan.py
+
   test:
+    needs: plan
+    # Skipped only on an explicit decision; a failed plan job runs the suites.
+    if: ${{ !cancelled() && !(needs.plan.result == 'success' && (needs.plan.outputs.mode == 'skip' || needs.plan.outputs.mode == 'quick')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -61,6 +89,8 @@ jobs:
   # reruns the suites, builds and lints the package and loads it in
   # plasmoidviewer under Xvfb with tests/fake_gh.py (docker/plasma5/run-checks.sh).
   test-plasma5:
+    needs: plan
+    if: ${{ !cancelled() && !(needs.plan.result == 'success' && (needs.plan.outputs.mode == 'skip' || needs.plan.outputs.mode == 'quick')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -81,9 +111,51 @@ jobs:
           path: build/plasma5-check/
           if-no-files-found: warn
 
+  # Release files or documentation only: what those files can still break.
+  quick:
+    needs: plan
+    if: ${{ needs.plan.outputs.mode == 'quick' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: JSON files are valid
+        run: |
+          bad=0
+          while IFS= read -r -d '' file; do
+            echo "$file"
+            python3 -m json.tool "$file" >/dev/null || bad=1
+          done < <(git ls-files -z '*.json')
+          exit "$bad"
+
+      - name: Plasma 5 drift guard
+        run: python3 tools/plasma5.py check
+
+      # The only suite file that reads metadata.json; none reads *.md or docs/.
+      - name: Tests that read metadata.json
+        run: python3 -m unittest discover -s tests -p test_plasma5_build.py -v
+
+      # The manifest holds the version release-please will tag.
+      - name: Package dry run
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open(".release-please-manifest.json"))["."])')
+          tools/package-release.sh "$version" --out build/release
+
   release-please:
-    needs: [test, test-plasma5]
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: [plan, test, test-plasma5, quick]
+    # A skipped job in `needs` would skip this one too, hence !cancelled() and
+    # the explicit results: both suites passed, or the plan skipped both (and
+    # the quick checks passed, if it asked for them).
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (
+      (needs.test.result == 'success' && needs.test-plasma5.result == 'success') ||
+      (needs.plan.result == 'success' && needs.test.result == 'skipped' && needs.test-plasma5.result == 'skipped' &&
+      (needs.plan.outputs.mode == 'skip' || (needs.plan.outputs.mode == 'quick' && needs.quick.result == 'success')))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
