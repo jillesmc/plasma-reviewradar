@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.1](https://github.com/jillesmc/plasma-reviewradar/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* avoid RESOURCE_LIMITS_EXCEEDED by fetching item fields in small batches ([35bc9fa](https://github.com/jillesmc/plasma-reviewradar/commit/35bc9fa06ffc8e62b32f2630fd87758c8a1cf3be))
+* avoid RESOURCE_LIMITS_EXCEEDED by fetching item fields in small batches ([3d6259c](https://github.com/jillesmc/plasma-reviewradar/commit/3d6259cbdb28d9bc5114b24a50c67801c758dffd))
+* keep the panel icon visible under the needs-me badge ([374b1c4](https://github.com/jillesmc/plasma-reviewradar/commit/374b1c41c7085f474636845b2cbf6c79da3dcb46))
+* keep the panel icon visible under the needs-me badge ([bb3bf88](https://github.com/jillesmc/plasma-reviewradar/commit/bb3bf88bbe14c50ced84921ef392e146047ca383))
+
 ## [0.2.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
