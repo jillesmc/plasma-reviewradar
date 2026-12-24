@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Window
 
 import "../../contents/ui" as UI
@@ -33,6 +34,9 @@ Window {
     property int closeRequests: 0
 
     property alias view: view
+    // Here because the CI `test` job has no QtQuick.Layouts, and tst_fullview.qml must
+    // load there to skip.
+    readonly property real viewMinimumWidth: view.Layout.minimumWidth
 
     UI.FullView {
         id: view

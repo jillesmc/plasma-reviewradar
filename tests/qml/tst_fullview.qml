@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import QtTest
 
 // IT-301–IT-303: the View panel, the grouped list and its refreshes in the real
@@ -137,7 +136,7 @@ TestCase {
     }
 
     function test_it301_keyboard_and_minimum_width() {
-        host.width = host.view.Layout.minimumWidth;
+        host.width = host.viewMinimumWidth;
         button.forceActiveFocus();
         keyClick(Qt.Key_Space);
         tryCompare(panel, "opened", true);
