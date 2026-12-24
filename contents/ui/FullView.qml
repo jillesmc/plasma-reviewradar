@@ -65,7 +65,14 @@ PlasmaExtras.Representation {
     // Screen.height is 0 until the popup window exists; never collapse to 0 then.
     readonly property real maxHeight: Screen.height > 0 ? Screen.height * 0.75 : Kirigami.Units.gridUnit * 40
     readonly property real chromeHeight: (header ? header.implicitHeight : 0) + (footer && footer.visible ? footer.implicitHeight : 0)
-        + (topArea.visible ? topArea.implicitHeight + Kirigami.Units.smallSpacing * 2 : 0)
+        + (topArea.visible ? topAreaHeight + Kirigami.Units.smallSpacing * 2 : 0)
+    // Mirror of topArea.implicitHeight, set from its change signal (in topArea)
+    // instead of read in the chromeHeight binding: on Qt 5.15 that getter re-runs
+    // the layout and can emit implicitHeightChanged while chromeHeight is being
+    // evaluated (an InlineMessage row changes height once the layout gives it a
+    // width), which Qt reports as a binding loop on chromeHeight. The value and
+    // the moments it changes are the same as reading it directly.
+    property real topAreaHeight: 0
     // "", "loading", "all_clear", "no_matches", "gh_missing", "signed_out" or "error".
     readonly property string placeholderState: {
         if (model && model.count > 0)
@@ -97,17 +104,26 @@ PlasmaExtras.Representation {
     // The mark-all confirmation is shown for 3 s after Mark all as seen.
     property bool markedVisible: false
 
-    readonly property real placeholderHeight: {
-        switch (placeholderState) {
-        case "loading": return loadingBox.implicitHeight;
-        case "all_clear": return allClearMessage.implicitHeight;
-        case "no_matches": return noMatchesMessage.implicitHeight;
-        case "gh_missing": return ghMissingMessage.implicitHeight;
-        case "signed_out": return signedOutMessage.implicitHeight;
-        case "error": return errorMessage.implicitHeight;
-        }
-        return 0;
+    // Implicit height of the shown placeholder. Set from change handlers rather
+    // than bound, for the reason given at topAreaHeight: the placeholders are
+    // layouts with wrapping text, and reading their implicitHeight in a binding
+    // is a binding loop on Qt 5.15 (seen in the no-data error state).
+    property real placeholderHeight: 0
+
+    function updatePlaceholderHeight() {
+        const shown = {
+            "loading": loadingBox,
+            "all_clear": allClearMessage,
+            "no_matches": noMatchesMessage,
+            "gh_missing": ghMissingMessage,
+            "signed_out": signedOutMessage,
+            "error": errorMessage
+        }[placeholderState];
+        placeholderHeight = shown ? shown.implicitHeight : 0;
     }
+
+    onPlaceholderStateChanged: updatePlaceholderHeight()
+    Component.onCompleted: updatePlaceholderHeight()
     readonly property real bodyHeight: placeholderState === ""
         ? list.contentHeight + Kirigami.Units.smallSpacing * 2
         : placeholderHeight + Kirigami.Units.gridUnit * 2
@@ -392,6 +408,7 @@ PlasmaExtras.Representation {
         }
         spacing: Kirigami.Units.smallSpacing
         visible: view.bannerInfo !== null || view.hiddenBannerVisible || view.markedVisible || view.searchVisible
+        onImplicitHeightChanged: view.topAreaHeight = implicitHeight
 
         Kirigami.InlineMessage {
             id: banner
@@ -594,8 +611,11 @@ PlasmaExtras.Representation {
         ColumnLayout {
             id: loadingBox
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 2
+            // Never 0 or less (here and in the placeholders below): while the popup is still
+            // 0 wide, Qt 5.15 layouts with wrapping text warn "Detected recursive rearrange".
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 2)
             visible: view.placeholderState === "loading"
+            onImplicitHeightChanged: view.updatePlaceholderHeight()
             spacing: Kirigami.Units.largeSpacing
 
             PlasmaComponents3.BusyIndicator {
@@ -613,8 +633,9 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: allClearMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "all_clear"
+            onImplicitHeightChanged: view.updatePlaceholderHeight()
             iconName: "checkmark"
             text: i18n("All clear")
             explanation: i18n("Nothing needs you right now")
@@ -623,8 +644,9 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: noMatchesMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "no_matches"
+            onImplicitHeightChanged: view.updatePlaceholderHeight()
             iconName: "view-filter"
             text: i18n("No items match your filters")
             helpfulAction: Kirigami.Action {
@@ -637,8 +659,9 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: ghMissingMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "gh_missing"
+            onImplicitHeightChanged: view.updatePlaceholderHeight()
             iconName: "dialog-error"
             text: i18n("GitHub CLI not found")
             explanation: i18n("Install the gh package")
@@ -647,8 +670,9 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: signedOutMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "signed_out"
+            onImplicitHeightChanged: view.updatePlaceholderHeight()
             iconName: "dialog-password"
             text: i18n("Not signed in to GitHub")
             explanation: Labels.loginCommand(view.host)
@@ -662,8 +686,9 @@ PlasmaExtras.Representation {
         PlasmaExtras.PlaceholderMessage {
             id: errorMessage
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "error"
+            onImplicitHeightChanged: view.updatePlaceholderHeight()
             iconName: "dialog-warning"
             text: view.error && view.error.code === "backend_crashed" ? view.errorLine : i18n("Could not reach GitHub")
             explanation: view.error && view.error.code === "backend_crashed"

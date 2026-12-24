@@ -59,7 +59,12 @@ KCM.ScrollViewKCM {
         status = "ready";
     }
 
-    Component.onCompleted: reload()
+    Component.onCompleted: {
+        Labels.install(i18n, i18nc, i18np, page);
+        reload();
+    }
+    // labels.js: the dialog destroys the page it leaves; take its i18n functions back.
+    Component.onDestruction: Labels.uninstall(page)
 
     ListModel {
         id: mutedModel
@@ -118,7 +123,8 @@ KCM.ScrollViewKCM {
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.gridUnit * 4
+            // Never 0 or less: Qt 5.15 layouts warn \"Detected recursive rearrange\" while the view is 0 wide.
+            width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: page.status !== "loading" && (page.status === "error" || mutedModel.count === 0)
             icon.name: page.status === "error" ? "dialog-warning" : "notifications"
             text: page.status === "error" ? i18n("Could not read the muted items") : i18n("No muted items")

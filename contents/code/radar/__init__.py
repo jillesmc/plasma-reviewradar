@@ -8,7 +8,7 @@ Modules:
   state     -- per-instance StateStore (flock, atomic write)
   schedule  -- pure: tick planning, rate-limit modes, nextPollAt
   gh        -- the only module that runs gh (RADAR_GH)
-  dnd       -- the only module that runs qdbus6 (RADAR_DND)
+  dnd       -- the only module that runs qdbus6, or qdbus on Plasma 5 (RADAR_DND)
   poller    -- two-phase poll, act verbs, snapshot assembly
 """
 

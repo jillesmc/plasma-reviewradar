@@ -40,9 +40,11 @@ KCM.SimpleKCM {
     readonly property bool fastChecksUnavailable: ConfigPages.fastChecksUnavailable(radarState)
 
     Component.onCompleted: {
-        Labels.install((...a) => i18n(...a), (...a) => i18nc(...a), (...a) => i18np(...a));
+        Labels.install(i18n, i18nc, i18np, page);
         stateSource.connectSource(ConfigPages.stateCommand(scriptPath, savedHost, String(Plasmoid.id)));
     }
+    // labels.js: the dialog destroys the page it leaves; take its i18n functions back.
+    Component.onDestruction: Labels.uninstall(page)
 
     P5Support.DataSource {
         id: stateSource

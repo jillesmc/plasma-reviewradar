@@ -359,7 +359,7 @@ class NotificationTests(CliTestCase):
         self.assertFalse(env.state_file(self.STATE)["catchUpPending"])
 
     def test_it011_dnd(self):
-        """IT-011: RADAR_DND=1 -> popups kept, sound null, dnd true; DND unreadable (no qdbus6) -> dnd false."""
+        """IT-011: RADAR_DND=1 -> popups kept, sound null, dnd true; DND unreadable (no qdbus6 or qdbus) -> dnd false."""
         env = self.make_env()
         env.run("poll", "--instance", "42")
         snap = env.run("poll", "--instance", "42", RADAR_FAKE_SCENARIO="scenario_rerequest", RADAR_NOW=LATER,
@@ -367,7 +367,7 @@ class NotificationTests(CliTestCase):
         self.assertEqual((len(snap["events"]["popups"]), snap["events"]["sound"], snap["dnd"]), (1, None, True))
 
         with tempfile.TemporaryDirectory() as bindir:
-            (Path(bindir) / "python3").symlink_to(sys.executable)  # fake gh's `env python3`; no qdbus6 here
+            (Path(bindir) / "python3").symlink_to(sys.executable)  # fake gh's `env python3`; no qdbus6 or qdbus here
             run_env = env.env(PATH=bindir, RADAR_NOW=LATER2)
             run_env.pop("RADAR_DND")
             proc = subprocess.run([sys.executable, str(RADAR), "poll", "--instance", "42"], env=run_env,

@@ -1,17 +1,29 @@
 # Conventional Commits on main -> release PR (CHANGELOG + KPlugin.Version bump).
-# Merging that PR creates the tag + GitHub Release with the .plasmoid attached.
-# Both test suites must pass before release-please runs, so a red main never
-# opens a release PR, tags a version or attaches a package.
+# Merging that PR creates the tag + GitHub Release with both .plasmoid files
+# (-plasma6 and -plasma5) attached.
+# The test and test-plasma5 jobs must pass before release-please runs, so a red
+# main never opens a release PR, tags a version or attaches a package.
+# Pull requests into main run only test and test-plasma5, with a read-only
+# token; release-please runs only for main itself (push, or a manual run on
+# main). A newer push to a pull request cancels its older run; main runs are
+# never cancelled.
 name: release-please
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
+# Read-only by default; only the release-please job gets write access.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  # One group per pull request; every other run gets a group of its own.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -40,9 +52,42 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: /usr/lib/qt6/bin/qmltestrunner -input tests/qml
 
-  release-please:
-    needs: test
+      # Drift guard: a Plasma 6 file with a Plasma 5 variant changed without the
+      # variant being reconciled (plasma5/overlay.json base_sha256).
+      - name: Plasma 5 drift guard
+        run: python3 tools/plasma5.py check
+
+  # Plasma 5.27 package: Debian 12 container (Qt 5.15, KF 5.103, Python 3.11)
+  # reruns the suites, builds and lints the package and loads it in
+  # plasmoidviewer under Xvfb with tests/fake_gh.py (docker/plasma5/run-checks.sh).
+  test-plasma5:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the Plasma 5 image
+        run: docker build -t reviewradar-plasma5 docker/plasma5
+
+      - name: Plasma 5 checks
+        run: docker run --rm -v "$PWD":/src -w /src reviewradar-plasma5 docker/plasma5/run-checks.sh
+
+      - name: Upload the check log and screenshot
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: plasma5-check
+          path: build/plasma5-check/
+          if-no-files-found: warn
+
+  release-please:
+    needs: [test, test-plasma5]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - id: release
         uses: googleapis/release-please-action@v5
@@ -50,27 +95,16 @@ jobs:
       - if: ${{ steps.release.outputs.release_created }}
         uses: actions/checkout@v7
 
-      - name: Build and attach the .plasmoid package
+      # tools/package-release.sh builds -plasma6 (metadata.json + contents/ +
+      # LICENSE) and -plasma5 (tools/plasma5.py build --zip), checks the content
+      # and metadata of both, and fails unless the tag matches KPlugin.Version.
+      - name: Build and attach the .plasmoid packages
         if: ${{ steps.release.outputs.release_created }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}
         run: |
           set -euo pipefail
-          python3 -c "import json; json.load(open('metadata.json'))"
-          find contents -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
-          find contents -name '__pycache__' -prune -exec rm -rf {} +
-          id=$(python3 -c "import json; print(json.load(open('metadata.json'))['KPlugin']['Id'])")
-          file="${id}-${TAG#v}.plasmoid"
-          # The package is metadata.json + contents/ (QML and the radar.py backend
-          # with its contents/code/radar/ package) + LICENSE. tests/ is never added.
-          zip -r -q "$file" metadata.json contents LICENSE -x '*/__pycache__/*' '*.pyc'
-          listing=$(unzip -Z1 "$file")
-          for need in contents/code/radar.py contents/code/radar/__init__.py \
-                      contents/code/radar/query.graphql contents/ui/main.qml; do
-            grep -qx "$need" <<<"$listing" || { echo "::error::$need missing from $file"; exit 1; }
-          done
-          if grep -E '(^|/)(__pycache__/|tests/)|\.pyc$' <<<"$listing"; then
-            echo "::error::$file contains caches or tests"; exit 1
-          fi
-          gh release upload "$TAG" "$file" --clobber
+          packages=$(tools/package-release.sh "${TAG#v}" --out build/release)
+          mapfile -t files <<<"$packages"
+          gh release upload "$TAG" "${files[@]}" --clobber

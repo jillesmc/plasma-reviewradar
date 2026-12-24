@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC2
 import org.kde.plasma.components as PlasmaComponents3
 
 import "labels.js" as Labels
@@ -22,15 +23,25 @@ PlasmaComponents3.Menu {
 
     readonly property bool active: Filters.isActive(filters)
 
-    // [{value, text, present, checked}]; rebuilt whenever the filters change,
-    // so every item's checked state follows the saved config.
+    // The entry a submenu (GroupMenu) gets in this menu. Same as the Plasma
+    // Menu's default delegate (whose `MenuItem` resolves to the QtQuick.Controls
+    // one, so the rows look the same), except that its width binding copes with
+    // no parent: QQuickMenu completes the delegate before inserting it, so the
+    // default `width: parent.width` logs "TypeError: Cannot read property
+    // 'width' of null" from Menu.qml once per submenu (Plasma 6; Plasma 5.27
+    // has the same binding but logs nothing).
+    delegate: QQC2.MenuItem {
+        width: parent ? parent.width : implicitWidth
+        onImplicitWidthChanged: filterMenu.contentItem.contentItem.childrenChanged()
+    }
+
+    // [{value, text, present}]. The checked state is not part of the entries:
+    // each item binds it to `filters`, so a toggle does not rebuild the items.
     function options(group, values) {
-        const saved = filters[group] || [];
         return values.map(o => ({
             value: o.value,
             text: o.text !== undefined ? o.text : o.value,
-            present: o.present !== false,
-            checked: saved.indexOf(o.value) >= 0
+            present: o.present !== false
         }));
     }
 
@@ -43,13 +54,26 @@ PlasmaComponents3.Menu {
         id: groupMenu
         property string group
         property var model: []
+        // What the Instantiator shows: replaced only when the entries really
+        // change (new data, a stale value dropped), and never inside a
+        // triggered handler. Replacing it destroys the items, and a menu whose
+        // triggered item is destroyed before its close handler runs stays open.
+        property var entries: []
+
+        function syncEntries() {
+            if (JSON.stringify(model) !== JSON.stringify(entries))
+                entries = model;
+        }
+
+        onModelChanged: Qt.callLater(syncEntries)
+        Component.onCompleted: syncEntries()
 
         Instantiator {
-            model: groupMenu.model
+            model: groupMenu.entries
             delegate: PlasmaComponents3.MenuItem {
                 required property var modelData
                 checkable: true
-                checked: modelData.checked
+                checked: (filterMenu.filters[groupMenu.group] || []).indexOf(modelData.value) >= 0
                 // A stale saved value is greyed but stays enabled so it can be unchecked.
                 opacity: modelData.present ? 1 : 0.6
                 text: modelData.present ? modelData.text : i18n("%1 (no items)", modelData.text)
