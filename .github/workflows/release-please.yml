@@ -1,7 +1,7 @@
 # Conventional Commits on main -> release PR (CHANGELOG + KPlugin.Version bump).
 # Merging that PR creates the tag + GitHub Release with the .plasmoid attached.
-# Both test suites must pass before release-please runs, so a red main never
-# opens a release PR, tags a version or attaches a package.
+# The test and test-plasma5 jobs must pass before release-please runs, so a red
+# main never opens a release PR, tags a version or attaches a package.
 name: release-please
 
 on:
@@ -40,8 +40,37 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: /usr/lib/qt6/bin/qmltestrunner -input tests/qml
 
+      # Drift guard: a Plasma 6 file with a Plasma 5 variant changed without the
+      # variant being reconciled (plasma5/overlay.json base_sha256).
+      - name: Plasma 5 drift guard
+        run: python3 tools/plasma5.py check
+
+  # Plasma 5.27 package: Debian 12 container (Qt 5.15, KF 5.103, Python 3.11)
+  # reruns the suites, builds and lints the package and loads it in
+  # plasmoidviewer under Xvfb with tests/fake_gh.py (docker/plasma5/run-checks.sh).
+  test-plasma5:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the Plasma 5 image
+        run: docker build -t reviewradar-plasma5 docker/plasma5
+
+      - name: Plasma 5 checks
+        run: docker run --rm -v "$PWD":/src -w /src reviewradar-plasma5 docker/plasma5/run-checks.sh
+
+      - name: Upload the check log and screenshot
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: plasma5-check
+          path: build/plasma5-check/
+          if-no-files-found: warn
+
   release-please:
-    needs: test
+    needs: [test, test-plasma5]
     runs-on: ubuntu-latest
     steps:
       - id: release

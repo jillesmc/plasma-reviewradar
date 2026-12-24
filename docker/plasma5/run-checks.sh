@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Plasma 5.27 checks, run inside the docker/plasma5 image with the repo at /src:
+#   docker build -t reviewradar-plasma5 docker/plasma5
+#   docker run --rm -v "$PWD":/src -w /src reviewradar-plasma5 docker/plasma5/run-checks.sh
+#
+# Steps, in order (IT-201..IT-205 of the plasma5-support spec):
+#   unit     python3 -m unittest discover -s tests              (IT-201, Python 3.11)
+#   build    python3 tools/plasma5.py build                      (-> build/plasma5)
+#   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202)
+#   qmllint  Qt5 qmllint over build/plasma5/contents/ui/*.qml    (IT-203; errors fail)
+#   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; log + screenshot)
+#   config   per-page config smoke test hook                     (IT-205)
+#
+# `run-checks.sh STEP...` runs only those steps. Environment:
+#   RC_PACKAGE   package dir for load/config (default build/plasma5)
+#   RC_SCENARIO  RADAR_FAKE_SCENARIO for the load test (default scenario_mixed)
+#   RC_SECONDS   load test duration in seconds (default 20)
+# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer.log, plasmoidviewer.png).
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "$0")")/../.."
+ROOT=$PWD
+OUT=$ROOT/build/plasma5-check
+PACKAGE=${RC_PACKAGE:-build/plasma5}
+SCENARIO=${RC_SCENARIO:-scenario_mixed}
+SECONDS_TO_RUN=${RC_SECONDS:-20}
+ALL_STEPS=(unit build qmltest qmllint load config)
+
+# ---------------------------------------------------------------------------
+# Internal: runs inside xvfb-run + dbus-run-session (see step_load), so
+# D-Bus-activated services (kactivitymanagerd) see the Xvfb display.
+if [[ ${1:-} == __viewer ]]; then
+    pkg=$2 log=$3 shot=$4
+    plasmoidviewer -a "$pkg" -s 1200x850 >"$log" 2>&1 &
+    pid=$!
+    # Wait up to SECONDS_TO_RUN, returning early if the viewer dies.
+    timeout "$SECONDS_TO_RUN" tail --pid="$pid" -f /dev/null || true
+    alive=0
+    kill -0 "$pid" 2>/dev/null && alive=1
+    import -window root "$shot" || echo "run-checks: screenshot failed" >>"$log"
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    [[ $alive == 1 ]] || { echo "run-checks: plasmoidviewer exited before ${SECONDS_TO_RUN}s" >>"$log"; exit 1; }
+    exit 0
+fi
+
+mkdir -p "$OUT"
+LOG=$OUT/run-checks.log
+: >"$LOG"
+exec > >(tee -a "$LOG") 2>&1
+
+current=""
+on_exit() {
+    local rc=$?
+    if ((rc != 0)) && [[ -n $current ]]; then
+        printf 'run-checks: FAIL: step %s (exit %s); log: %s\n' "$current" "$rc" "${LOG#"$ROOT"/}" >&2
+    fi
+    # Files created as root in a bind-mounted repo get handed back to its owner.
+    if [[ $(id -u) == 0 ]] && [[ $(stat -c %u "$ROOT") != 0 ]]; then
+        chown -R --reference="$ROOT" "$ROOT/build" 2>/dev/null || true
+    fi
+}
+trap on_exit EXIT
+
+say() { printf '\n=== run-checks: %s\n' "$*"; }
+fail() { printf 'run-checks: FAIL: %s\n' "$*" >&2; exit 1; }
+
+need_plasma5_tool() {
+    [[ -f tools/plasma5.py ]] || fail "tools/plasma5.py not found: step '$1' needs the Plasma 5 build script (slice S1)"
+}
+
+step_unit() {
+    say "unit: python3 -m unittest discover -s tests ($(python3 --version))"
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
+}
+
+step_build() {
+    need_plasma5_tool build
+    say "build: python3 tools/plasma5.py build"
+    python3 tools/plasma5.py build
+}
+
+step_qmltest() {
+    need_plasma5_tool qmltest
+    say "qmltest: rewrite-tests + qmltestrunner (Qt $(qmake -query QT_VERSION 2>/dev/null || echo 5))"
+    python3 tools/plasma5.py rewrite-tests
+    QT_QPA_PLATFORM=offscreen qmltestrunner -input build/plasma5-tests
+}
+
+step_qmllint() {
+    need_plasma5_tool qmllint
+    say "qmllint: build/plasma5/contents/ui/*.qml"
+    local f rc=0 out
+    shopt -s nullglob
+    local files=(build/plasma5/contents/ui/*.qml)
+    shopt -u nullglob
+    ((${#files[@]})) || fail "no QML files under build/plasma5/contents/ui (run the build step)"
+    for f in "${files[@]}"; do
+        # Qt 5.15 qmllint exits non-zero on errors; anything it prints is logged.
+        if out=$(qmllint "$f" 2>&1); then
+            [[ -z $out ]] || printf 'qmllint warning: %s\n%s\n' "$f" "$out"
+        else
+            printf 'qmllint error: %s\n%s\n' "$f" "$out"
+            rc=1
+        fi
+    done
+    ((rc == 0)) || fail "qmllint reported errors"
+}
+
+step_load() {
+    say "load: plasmoidviewer -a $PACKAGE (scenario $SCENARIO, ${SECONDS_TO_RUN}s)"
+    [[ -f $PACKAGE/metadata.json ]] || {
+        [[ $PACKAGE != build/plasma5 ]] || need_plasma5_tool load
+        fail "no package at $PACKAGE (run the build step)"
+    }
+    local pkg tmp viewer_log=$OUT/plasmoidviewer.log shot=$OUT/plasmoidviewer.png
+    pkg=$(readlink -f "$PACKAGE")
+    tmp=$(mktemp -d)
+    mkdir -p "$tmp/home" "$tmp/state" "$tmp/runtime"
+    chmod 700 "$tmp/runtime"
+    rm -f "$viewer_log" "$shot"
+
+    local rc=0
+    env HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/runtime" \
+        XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
+        XDG_CACHE_HOME="$tmp/home/.cache" \
+        QT_QPA_PLATFORM=xcb \
+        RADAR_GH="$ROOT/tests/fake_gh.py" RADAR_FAKE_SCENARIO="$SCENARIO" \
+        RADAR_STATE_DIR="$tmp/state" RADAR_DND=0 RC_SECONDS="$SECONDS_TO_RUN" \
+        xvfb-run -a -s "-screen 0 1280x900x24" \
+        dbus-run-session -- \
+        "$ROOT/docker/plasma5/run-checks.sh" __viewer "$pkg" "$viewer_log" "$shot" || rc=$?
+    rm -rf "$tmp"
+
+    echo "--- plasmoidviewer.log"
+    cat "$viewer_log"
+    echo "--- end plasmoidviewer.log"
+    [[ -s $shot ]] && echo "screenshot: ${shot#"$ROOT"/}" || echo "run-checks: no screenshot"
+    ((rc == 0)) || fail "load test: plasmoidviewer did not stay up (see ${viewer_log#"$ROOT"/})"
+
+    # Any QML message from the widget fails: `qml:` console lines and file:
+    # diagnostics (errors and warnings) that point into the package.
+    local id hits
+    id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["KPlugin"]["Id"])' "$pkg/metadata.json")
+    # plasmoidviewer's own shell logs these two `qml:` lines on every start.
+    hits=$(grep -E "(^|[[:space:]])qml: |file://[^ ]*(${pkg//./\\.}|${id//./\\.})" "$viewer_log" \
+        | grep -Ev '^qml: (View QML loaded|New Containment: ContainmentInterface\(0x[0-9a-f]+\))$' || true)
+    if [[ -n $hits ]]; then
+        printf '%s\n' "$hits"
+        fail "load test: QML errors/warnings from $id"
+    fi
+    [[ -s $shot ]] || fail "load test: screenshot missing"
+    echo "load: OK (no QML messages from $id in ${SECONDS_TO_RUN}s)"
+}
+
+step_config() {
+    # IT-205 HOOK (slice S2): Plasma 5.27's plasmoidviewer has no option to open
+    # the applet configuration dialog, so the config pages get a per-page QML
+    # loader smoke test with a stubbed Plasmoid. S2 provides it as an executable
+    # docker/plasma5/config-smoke.sh taking the package dir; it must exit
+    # non-zero on any QML error in any page listed in contents/config/config.qml.
+    say "config: per-page config smoke test ($PACKAGE)"
+    local hook=docker/plasma5/config-smoke.sh
+    if [[ ! -x $hook ]]; then
+        echo "run-checks: SKIP config: $hook not provided yet (IT-205 hook, slice S2)"
+        return 0
+    fi
+    "$hook" "$(readlink -f "$PACKAGE")"
+}
+
+steps=("$@")
+((${#steps[@]})) || steps=("${ALL_STEPS[@]}")
+for s in "${steps[@]}"; do
+    [[ " ${ALL_STEPS[*]} " == *" $s "* ]] || { echo "usage: run-checks.sh [${ALL_STEPS[*]}]..." >&2; exit 2; }
+done
+say "steps: ${steps[*]} (log: ${LOG#"$ROOT"/})"
+for s in "${steps[@]}"; do
+    current=$s
+    "step_$s"
+done
+current=""
+say "all steps passed: ${steps[*]}"
