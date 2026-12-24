@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC2
 import org.kde.plasma.components as PlasmaComponents3
 
 import "labels.js" as Labels
@@ -21,6 +22,18 @@ PlasmaComponents3.Menu {
     signal scopeSettingsRequested()
 
     readonly property bool active: Filters.isActive(filters)
+
+    // The entry a submenu (GroupMenu) gets in this menu. Same as the Plasma
+    // Menu's default delegate (whose `MenuItem` resolves to the QtQuick.Controls
+    // one, so the rows look the same), except that its width binding copes with
+    // no parent: QQuickMenu completes the delegate before inserting it, so the
+    // default `width: parent.width` logs "TypeError: Cannot read property
+    // 'width' of null" from Menu.qml once per submenu (Plasma 6; Plasma 5.27
+    // has the same binding but logs nothing).
+    delegate: QQC2.MenuItem {
+        width: parent ? parent.width : implicitWidth
+        onImplicitWidthChanged: filterMenu.contentItem.contentItem.childrenChanged()
+    }
 
     // [{value, text, present}]. The checked state is not part of the entries:
     // each item binds it to `filters`, so a toggle does not rebuild the items.

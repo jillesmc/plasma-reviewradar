@@ -9,14 +9,16 @@
 #   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202)
 #   qmllint  Qt5 qmllint over build/plasma5/contents/ui/*.qml    (IT-203; errors fail)
 #   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; desktop and panel
-#            form factor, a log + screenshot each)
+#            form factor, plus two popup states whose size bindings depend on
+#            wrapping text: the "hidden by filters" banner and the no-data
+#            error placeholder; a log + screenshot each)
 #   config   docker/plasma5/config-smoke.sh: per-page settings test (IT-205)
 #
 # `run-checks.sh STEP...` runs only those steps. Environment:
 #   RC_PACKAGE   package dir for load/config (default build/plasma5)
-#   RC_SCENARIO  RADAR_FAKE_SCENARIO for the load test (default scenario_mixed)
-#   RC_SECONDS   load test duration in seconds (default 20)
-# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer{,-panel}.{log,png}).
+#   RC_SCENARIO  RADAR_FAKE_SCENARIO for the desktop/panel/banner passes (default scenario_mixed)
+#   RC_SECONDS   load test duration in seconds, per pass (default 20)
+# Output: build/plasma5-check/ (run-checks.log, plasmoidviewer{,-panel,-banner,-error}.{log,png}).
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")/../.."
@@ -110,15 +112,37 @@ step_qmllint() {
     ((rc == 0)) || fail "qmllint reported errors"
 }
 
-# One bounded plasmoidviewer run: $1 pass name, $2 package dir, rest viewer options.
-# Fresh HOME/state per run; fails on any QML message from the widget.
-load_pass() {
-    local name=$1 pkg=$2 id
+# Copy of package $1 at $2 with the main.xml defaults KEY=VALUE... changed. A
+# load pass sets applet settings this way: Plasma 5.27's plasmoidviewer drops
+# a pre-seeded plasmoidviewer-appletsrc Configuration group on start.
+config_variant() {
+    local src=$1 dst=$2
     shift 2
+    cp -R "$src" "$dst"
+    python3 - "$dst/contents/config/main.xml" "$@" <<'PY'
+import re, sys
+path, pairs = sys.argv[1], sys.argv[2:]
+text = open(path, encoding="utf-8").read()
+for pair in pairs:
+    key, value = pair.split("=", 1)
+    entry = r'(<entry name="%s"[^>]*>.*?<default>)[^<]*(</default>)' % re.escape(key)
+    text, n = re.subn(entry, lambda m: m.group(1) + value + m.group(2), text, flags=re.S)
+    if n != 1:
+        sys.exit("run-checks: no <default> for config entry %r in %s" % (key, path))
+open(path, "w", encoding="utf-8").write(text)
+PY
+}
+
+# One bounded plasmoidviewer run: $1 pass name, $2 package dir, $3 fake_gh
+# scenario, rest viewer options. Fresh HOME/state per run; fails on any QML
+# message from the widget.
+load_pass() {
+    local name=$1 pkg=$2 scenario=$3 id
+    shift 3
     local base=plasmoidviewer
     [[ $name == desktop ]] || base=plasmoidviewer-$name
     local viewer_log=$OUT/$base.log shot=$OUT/$base.png tmp rc=0
-    echo "load ($name): plasmoidviewer -a ${pkg#"$ROOT"/} $*"
+    echo "load ($name): plasmoidviewer -a ${pkg#"$ROOT"/} $* (scenario $scenario)"
     tmp=$(mktemp -d)
     mkdir -p "$tmp/home" "$tmp/state" "$tmp/runtime"
     chmod 700 "$tmp/runtime"
@@ -127,7 +151,7 @@ load_pass() {
         XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
         XDG_CACHE_HOME="$tmp/home/.cache" \
         QT_QPA_PLATFORM=xcb \
-        RADAR_GH="$ROOT/tests/fake_gh.py" RADAR_FAKE_SCENARIO="$SCENARIO" \
+        RADAR_GH="$ROOT/tests/fake_gh.py" RADAR_FAKE_SCENARIO="$scenario" \
         RADAR_STATE_DIR="$tmp/state" RADAR_DND=0 RC_SECONDS="$SECONDS_TO_RUN" \
         xvfb-run -a -s "-screen 0 1280x900x24" \
         dbus-run-session -- \
@@ -159,18 +183,27 @@ load_pass() {
 }
 
 step_load() {
-    say "load: plasmoidviewer -a $PACKAGE (scenario $SCENARIO, ${SECONDS_TO_RUN}s per pass)"
+    say "load: plasmoidviewer -a $PACKAGE (${SECONDS_TO_RUN}s per pass)"
     [[ -f $PACKAGE/metadata.json ]] || {
         [[ $PACKAGE != build/plasma5 ]] || need_plasma5_tool load
         fail "no package at $PACKAGE (run the build step)"
     }
-    local pkg
+    local pkg variants
     pkg=$(readlink -f "$PACKAGE")
     # Desktop containment: the full representation shown inline.
-    load_pass desktop "$pkg" -s 1200x850
+    load_pass desktop "$pkg" "$SCENARIO" -s 1200x850
     # Panel form factor: the compact representation (CompactIndicator), its
     # tooltip bindings and the setAction context actions.
-    load_pass panel "$pkg" -f horizontal -l topedge -s 1000x700
+    load_pass panel "$pkg" "$SCENARIO" -f horizontal -l topedge -s 1000x700
+    # Popup states whose height bindings read layouts with wrapping text (Qt 5.15
+    # reports binding loops there that the default state does not show): a
+    # type filter that hides items (the "N hidden by filters" banner over
+    # the list), and a first load that fails (the error placeholder).
+    variants=$(mktemp -d)
+    config_variant "$pkg" "$variants/banner" filterTypes=issue
+    load_pass banner "$variants/banner" "$SCENARIO" -s 1200x850
+    load_pass error "$pkg" offline -s 1200x850
+    rm -rf "$variants"
 }
 
 step_config() {
