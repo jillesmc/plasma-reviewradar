@@ -32,6 +32,11 @@ Window {
     // What the view asked for.
     property var opened: []
     property int closeRequests: 0
+    property var requests: []
+
+    function request(name) {
+        requests = requests.concat([name]);
+    }
 
     property alias view: view
     // Here because the CI `test` job has no QtQuick.Layouts, and tst_fullview.qml must
@@ -56,5 +61,10 @@ Window {
         onSortRequested: order => { host.sortOrder = order; }
         onOpenItem: item => { host.opened = host.opened.concat([item.id]); }
         onCloseRequested: host.closeRequests += 1
+        onRefreshRequested: host.request("refresh")
+        onMarkSeen: itemId => host.request("seen " + itemId)
+        onMarkAllSeen: host.request("mark all")
+        onConfigureRequested: host.request("configure")
+        onToggleFilter: (group, value) => host.request(group + " " + value)
     }
 }

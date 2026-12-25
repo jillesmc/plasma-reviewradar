@@ -157,6 +157,78 @@ TestCase {
         compare(panel.opened, true);
     }
 
+    // Opens the Filters menu with the mouse; with `withSubmenu` also its first submenu.
+    function openFilters(withSubmenu) {
+        const menu = findChild(host.view, "filterMenu");
+        mouseClick(findChild(host.view, "filterButton"));
+        tryCompare(menu, "opened", true);
+        if (withSubmenu) {
+            mouseClick(menu.itemAt(0));
+            tryCompare(menu.itemAt(0).subMenu, "opened", true);
+        }
+        return menu;
+    }
+
+    function covers(menu, item, x, y) {
+        const at = item.mapToItem(menu.contentItem, x, y);
+        return menu.visible && at.x >= -menu.leftPadding && at.x < menu.width && at.y >= -menu.topPadding && at.y < menu.height;
+    }
+
+    function test_filters_outside_click_only_closes_data() {
+        const out = [];
+        for (const withSubmenu of [false, true]) {
+            for (const target of ["row", "header", "refreshButton", "searchField", "viewButton", "filterButton"])
+                out.push({ tag: target + (withSubmenu ? ", submenu open" : ""), target: target, withSubmenu: withSubmenu });
+        }
+        return out;
+    }
+
+    // The click that closes the menu reaches nothing under the pointer, and the
+    // Filters button does not open the menu again.
+    function test_filters_outside_click_only_closes(data) {
+        host.items = items(8);
+        tryVerify(() => row(10) !== null);
+        list.forceActiveFocus();
+        const count = list.count;
+        const menu = openFilters(data.withSubmenu);
+        const types = menu.itemAt(0).subMenu;
+        const item = data.target === "row" ? row(8) : data.target === "header" ? row(2)
+            : findChild(host.view, data.target);
+        const x = data.target === "searchField" ? 5 : item.width / 4, y = item.height / 2;
+        verify(!covers(menu, item, x, y) && !covers(types, item, x, y));
+        mouseClick(item, x, y);
+        tryCompare(menu, "visible", false);
+        tryCompare(types, "visible", false);
+        wait(50);
+        compare(menu.visible, false);
+        compare(panel.visible, false);
+        compare(host.opened, []);
+        compare(host.requests, []);
+        compare(host.closeRequests, 0);
+        compare(list.count, count);
+        verify(findChild(host.view, "filterButton").activeFocus);
+        // The next click works as usual.
+        mouseClick(row(8), 20, 5);
+        compare(host.opened, [row(8).item.id]);
+    }
+
+    function test_filters_escape_and_popup_close() {
+        const menu = openFilters(true);
+        const types = menu.itemAt(0).subMenu;
+        keyClick(Qt.Key_Escape);
+        tryCompare(types, "visible", false);
+        compare(menu.opened, true);
+        keyClick(Qt.Key_Escape);
+        tryCompare(menu, "visible", false);
+        compare(host.closeRequests, 0);
+        tryCompare(findChild(host.view, "filterButton"), "activeFocus", true);
+        // The popup closing takes the menu with it.
+        openFilters(true);
+        host.view.expanded = false;
+        tryCompare(menu, "visible", false);
+        tryCompare(types, "visible", false);
+    }
+
     function test_it302_headers_and_keyboard() {
         host.groupBy = ["status", "repo", "type"];
         tryVerify(() => list.count === 13 && row(12) !== null);

@@ -6,6 +6,7 @@ import "../../contents/ui/filters.js" as Filters
 
 // Window with the real FilterMenu, wired like FullView/main.qml:
 // a request writes the new value back, which re-evaluates the menu's bindings.
+// Below it a real ItemRow, which records what it asks for.
 // tools/plasma5.py rewrite-tests points these imports at build/plasma5.
 Window {
     id: host
@@ -23,11 +24,23 @@ Window {
 
     property alias filterMenu: filterMenu
     property alias anchorItem: anchorItem
+    property alias itemRow: itemRow
+    property var rowRequests: []
 
     Item {
         id: anchorItem
         width: 10
         height: 10
+    }
+
+    UI.ItemRow {
+        id: itemRow
+        y: 300
+        width: 640
+        json: JSON.stringify({ id: "1", kind: "pr", repo: "acme/api", number: 1, title: "Title", state: "OPEN", changed: false,
+                               reasons: [{ code: "open" }], updatedAt: "2026-12-23T10:00:00Z" })
+        onOpenRequested: item => { host.rowRequests = host.rowRequests.concat(["open " + item.id]); }
+        onMenuRequested: (anchor, x, y) => { host.rowRequests = host.rowRequests.concat(["menu " + x + "," + y]); }
     }
 
     UI.FilterMenu {

@@ -6,7 +6,8 @@
 # Steps, in order (IT-201..IT-205 of the plasma5-support spec):
 #   unit     python3 -m unittest discover -s tests              (IT-201, Python 3.11)
 #   build    python3 tools/plasma5.py build                      (-> build/plasma5)
-#   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202)
+#   qmltest  tools/plasma5.py rewrite-tests + Qt5 qmltestrunner  (IT-202;
+#            a binding loop in the package fails: the tests open the menus)
 #   qmllint  Qt5 qmllint over build/plasma5/contents/ui/*.qml    (IT-203; errors fail)
 #   load     plasmoidviewer under Xvfb with tests/fake_gh.py     (IT-204; desktop and panel
 #            form factor, a list grouped by three levels, plus two popup
@@ -92,9 +93,12 @@ step_qmltest() {
     # Software Qt Quick: tst_menus and tst_fullview open a window, and offscreen
     # Qt 5 has no GL. PlasmaExtras.Representation (FullView) imports the Plasmoid
     # module, which exists only inside a Plasma shell: use the config smoke stub.
-    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    # The style is the one plasmashell uses; its menu items can loop, others do not.
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=org.kde.desktop \
         QML2_IMPORT_PATH=$ROOT/docker/plasma5/config-smoke/imports${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH} \
-        qmltestrunner -input build/plasma5-tests
+        qmltestrunner -input build/plasma5-tests 2>&1 | tee "$OUT/qmltest.log"
+    ! grep -q "build/plasma5/contents/.*Binding loop detected" "$OUT/qmltest.log" \
+        || fail "qmltest: binding loop in the package"
 }
 
 step_qmllint() {

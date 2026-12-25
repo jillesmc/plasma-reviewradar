@@ -2,8 +2,9 @@ import QtQuick
 import QtTest
 
 // Choosing an entry closes the filter menu, and the checked state follows the
-// saved value. Runs against the real FilterMenu.qml (MenuHost.qml); skipped
-// where Plasma components are missing.
+// saved value; a right-click on a row only asks for the row menu. Runs against the
+// real FilterMenu.qml and ItemRow.qml (MenuHost.qml); skipped where Plasma
+// components are missing.
 TestCase {
     id: testCase
     name: "Menus"
@@ -43,5 +44,14 @@ TestCase {
         // Toggling it off again from the saved value unchecks it.
         menu.toggleRequested("types", "issue");
         compare(types.itemAt(1).checked, false);
+    }
+
+    function test_row_right_click_only_opens_the_menu() {
+        const row = host.itemRow;
+        tryVerify(() => row.height > 20 && row.height === row.implicitHeight);
+        mouseClick(row, 40, 10, Qt.RightButton);
+        compare(host.rowRequests, ["menu 40,10"]);
+        mouseClick(row, 40, 10);
+        compare(host.rowRequests, ["menu 40,10", "open 1"]);
     }
 }
