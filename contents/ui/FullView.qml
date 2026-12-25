@@ -237,6 +237,7 @@ PlasmaExtras.Representation {
         } else {
             markedVisible = false;
             viewPanel.close();
+            filterMenu.dismiss();
         }
     }
 
@@ -306,6 +307,7 @@ PlasmaExtras.Representation {
 
                 PlasmaComponents3.ToolButton {
                     id: refreshButton
+                    objectName: "refreshButton"
                     anchors.fill: parent
                     visible: !view.polling
                     enabled: view.canRefresh
@@ -390,6 +392,7 @@ PlasmaExtras.Representation {
 
             PlasmaComponents3.ToolButton {
                 id: filterButton
+                objectName: "filterButton"
                 icon.name: "view-filter"
                 display: PlasmaComponents3.AbstractButton.IconOnly
                 text: i18n("Filters")
@@ -416,11 +419,14 @@ PlasmaExtras.Representation {
 
                 FilterMenu {
                     id: filterMenu
+                    objectName: "filterMenu"
                     items: view.snapshot && view.snapshot.items ? view.snapshot.items : []
                     filters: view.filters
                     onToggleRequested: (group, value) => view.toggleFilter(group, value)
                     onClearRequested: view.clearFilters()
                     onScopeSettingsRequested: view.configureRequested()
+                    // As in the View panel.
+                    onClosed: filterButton.forceActiveFocus()
                 }
             }
 
@@ -522,6 +528,7 @@ PlasmaExtras.Representation {
 
         PlasmaExtras.SearchField {
             id: searchField
+            objectName: "searchField"
             Layout.fillWidth: true
             visible: view.searchVisible
             placeholderText: i18n("Search items")

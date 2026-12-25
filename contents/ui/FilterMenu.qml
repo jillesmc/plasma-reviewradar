@@ -23,6 +23,12 @@ PlasmaComponents3.Menu {
 
     readonly property bool active: Filters.isActive(filters)
 
+    // Modal, with a transparent dimmer, for the reason given in ViewPanel.qml: the
+    // click that closes the menu must not reach the row or the button below it.
+    modal: true
+    dim: true
+    QQC2.Overlay.modal: Item {}
+
     // The entry a submenu (GroupMenu) gets in this menu. Same as the Plasma
     // Menu's default delegate (whose `MenuItem` resolves to the QtQuick.Controls
     // one, so the rows look the same), except that its width binding copes with
@@ -30,8 +36,18 @@ PlasmaComponents3.Menu {
     // default `width: parent.width` logs "TypeError: Cannot read property
     // 'width' of null" from Menu.qml once per submenu (Plasma 6; Plasma 5.27
     // has the same binding but logs nothing).
+    //
+    // The sizes are the style's own formulas, but read from the control: the
+    // Plasma 5.27 desktop style reads them from contentItem, a layout that on
+    // Qt 5.15 can change while it is read. That is a binding loop on
+    // implicitHeight or implicitWidth as soon as the menu opens.
     delegate: QQC2.MenuItem {
         width: parent ? parent.width : implicitWidth
+        implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                                implicitContentWidth + leftPadding + rightPadding + (arrow ? arrow.implicitWidth : 0))
+        implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                                 implicitContentHeight + topPadding + bottomPadding,
+                                 implicitIndicatorHeight + topPadding + bottomPadding)
         onImplicitWidthChanged: filterMenu.contentItem.contentItem.childrenChanged()
     }
 

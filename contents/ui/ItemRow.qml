@@ -75,9 +75,12 @@ PlasmaComponents3.ItemDelegate {
 
     onClicked: openRequested(item)
 
-    TapHandler {
+    // Not a TapHandler: on Qt 5.15 a handler makes the row accept every button, so
+    // the right-click would also be a click, which opens the item.
+    MouseArea {
+        anchors.fill: parent
         acceptedButtons: Qt.RightButton
-        onTapped: eventPoint => row.menuRequested(row, eventPoint.position.x, eventPoint.position.y)
+        onClicked: mouse => row.menuRequested(row, mouse.x, mouse.y)
     }
 
     PlasmaComponents3.ToolTip.text: {
