@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.2.1...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* group the popup list and warn about muted notification sounds ([d7af14d](https://github.com/jillesmc/plasma-reviewradar/commit/d7af14d7a3b8ad79e778c5a898c9d408c47d232a))
+* group the popup list by up to three levels ([bd0f761](https://github.com/jillesmc/plasma-reviewradar/commit/bd0f761009dd77221b98e3efb24b804f546a67c8))
+* warn in the settings when the system mutes notification sounds ([f1f2047](https://github.com/jillesmc/plasma-reviewradar/commit/f1f2047a8fa58937d303a1970ad4679b5d73f2a8))
+
 ## [0.2.1](https://github.com/jillesmc/plasma-reviewradar/compare/v0.2.0...v0.2.1) (2026-12-24)
 
 
