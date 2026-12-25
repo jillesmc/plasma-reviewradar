@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/jillesmc/plasma-reviewradar/compare/v0.3.0...v0.3.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep the click that closes the Filters menu from opening the item below it ([2380018](https://github.com/jillesmc/plasma-reviewradar/commit/2380018a15b473137dba0eedcd8b3ca419d43db6))
+* keep the click that closes the Filters menu from opening the item below it ([fc3b6d7](https://github.com/jillesmc/plasma-reviewradar/commit/fc3b6d7ee6fcbddad86bc3f1b863ee68dacc4c5f))
+
 ## [0.3.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.2.1...v0.3.0) (2026-12-25)
 
 

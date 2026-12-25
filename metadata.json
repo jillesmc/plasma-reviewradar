@@ -7,7 +7,7 @@
         "Description": "Tracks your GitHub pull requests, review requests and issues, and tells you what needs you",
         "Icon": "vcs-merge",
         "Category": "Online Services",
-        "Version": "0.3.0",
+        "Version": "0.3.1",
         "License": "GPL-2.0-or-later",
         "Authors": [
             {
