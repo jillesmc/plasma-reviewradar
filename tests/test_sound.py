@@ -7,9 +7,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import RADAR
 
+from radar import sound
 from radar.settings import parse_settings
 from radar.sound import resolve_sound, source_for
 
@@ -67,24 +69,25 @@ class CheckSoundCli(unittest.TestCase):
             fake.chmod(0o755)
 
             out = self.run_check("--event", "message-attention", path=str(with_player))
-            self.assertEqual(out, {"available": True, "player": str(fake), "dnd": False})
+            self.assertEqual(out, {"available": True, "player": str(fake), "dnd": False, "muted": None})
 
             out = self.run_check("--event", "message-attention", path=str(without))
-            self.assertEqual(out, {"available": False, "player": None, "dnd": False})
+            self.assertEqual(out, {"available": False, "player": None, "dnd": False, "muted": None})
 
             out = self.run_check("--file", "/nope.oga", path=str(with_player))
             self.assertEqual(out["file"], "/nope.oga")
             self.assertFalse(out["fileOk"])
 
-            sound = Path(tmp, "ping.oga")
-            sound.write_bytes(b"OggS")
-            out = self.run_check("--file", str(sound), path=str(without))
-            self.assertEqual((out["available"], out["file"], out["fileOk"]), (False, str(sound), True))
+            ping = Path(tmp, "ping.oga")
+            ping.write_bytes(b"OggS")
+            out = self.run_check("--file", str(ping), path=str(without))
+            self.assertEqual((out["available"], out["file"], out["fileOk"]), (False, str(ping), True))
 
     def test_file_path_is_expanded_and_dnd_reported(self):
-        env = dict(os.environ, HOME="/home/u", RADAR_DND="1")
-        proc = subprocess.run([sys.executable, str(RADAR), "check-sound", "--file", "~/sounds/ping.oga"], env=env,
-                              capture_output=True, text=True, timeout=30)
+        with tempfile.TemporaryDirectory() as empty:  # PATH: never the host's pw-metadata
+            env = dict(os.environ, HOME="/home/u", RADAR_DND="1", PATH=empty)
+            proc = subprocess.run([sys.executable, str(RADAR), "check-sound", "--file", "~/sounds/ping.oga"], env=env,
+                                  capture_output=True, text=True, timeout=30)
         out = json.loads(proc.stdout)
         self.assertEqual((out["file"], out["fileOk"], out["dnd"]), ("/home/u/sounds/ping.oga", False, True))
 
@@ -92,6 +95,64 @@ class CheckSoundCli(unittest.TestCase):
         proc = subprocess.run([sys.executable, str(RADAR), "check-sound"], capture_output=True, text=True, timeout=30)
         self.assertEqual(proc.returncode, 2)
         self.assertIn("--event", proc.stderr)
+
+
+class NotificationsMuted(unittest.TestCase):
+    """UT-311 (US-307): `muted` from a fake `pw-metadata`, the only program on PATH."""
+
+    KEY = "restore.stream.Output/Audio.media.role:Notification"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.bin = Path(tmp.name)
+        patch = mock.patch.dict(os.environ, {"PATH": tmp.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake(self, body):
+        # Anything but the read-only listing fails (EC-2: the widget never writes).
+        path = self.bin / "pw-metadata"
+        path.write_text(f'#!/bin/sh\n[ "$*" = "-n route-settings" ] || exit 64\n{body}\n')
+        path.chmod(0o755)
+
+    def answer(self, value, key=KEY, code=0):
+        """notifications_muted() when the listing holds `value` for `key`, as pw-metadata prints it."""
+        self.fake(f"""cat() {{ while IFS= read -r line; do printf '%s\\n' "$line"; done; }}
+cat <<'EOF'
+Found "route-settings" metadata 41
+update: id:0 key:'restore.stream.Output/Audio.media.role:Music' value:'{{ "mute": true }}' type:'Spa:String:JSON'
+update: id:0 key:'{key}' value:'{value}' type:'Spa:String:JSON'
+EOF
+exit {code}""")
+        return sound.notifications_muted()
+
+    def test_ut311_saved_state(self):
+        for value, expected in (
+                ('{ "mute": true, "volumes": [ 1.000000, 1.000000 ], "channels": [ "FL", "FR" ] }', True),
+                ('{ "mute": false, "volumes": [ 1.000000, 1.000000 ], "channels": [ "FL", "FR" ] }', False),
+                ('{ "mute": false, "volumes": [ 0.000000, 0.000000 ], "channels": [ "FL", "FR" ] }', True),
+                ('{ "mute": false, "volumes": [ 0.000000, 0.500000 ], "channels": [ "FL", "FR" ] }', False),
+                ('{ "mute": false }', False)):
+            with self.subTest(value=value):
+                self.assertIs(self.answer(value), expected)
+
+    def test_ut311_unknown_is_none(self):
+        for value in ('{ "mute": tr', "", "[ true ]", "{ }", '{ "mute": "true" }', '{ "mute": false, "volumes": "0" }'):
+            with self.subTest(value=value):
+                self.assertIsNone(self.answer(value))
+        self.assertIsNone(self.answer('{ "mute": true }', key="restore.stream.Input/Audio.media.role:Notification"))
+        self.assertIsNone(self.answer('{ "mute": true }', code=1))
+
+    def test_ut311_missing_tool_and_timeout(self):
+        self.assertIsNone(sound.notifications_muted())  # empty PATH
+        self.fake("exec /bin/sleep 30")
+        with mock.patch.object(sound, "MUTE_TIMEOUT", 0.2):
+            self.assertIsNone(sound.notifications_muted())
+
+    def test_ut311_check_sound_reports_it(self):
+        self.assertIs(self.answer('{ "mute": true }'), True)
+        self.assertIs(sound.check_sound()["muted"], True)
 
 
 if __name__ == "__main__":

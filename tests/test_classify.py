@@ -1,10 +1,13 @@
 """Classifier unit tests (no I/O). Spec: Core Interfaces `classify`; US-011, US-012, US-015, US-016."""
 
+import re
 import unittest
 
-from helpers import LOGIN, node, scenario
+from helpers import LOGIN, ROOT, node, scenario
 
-from radar.classify import classify_node, fingerprint_of, facts_of, in_scope, node_in_scope, normalize
+from radar.classify import (
+    RELATIONS, SEVERITY, classify_node, fingerprint_of, facts_of, in_scope, node_in_scope, normalize,
+)
 from radar.settings import Settings, parse_settings
 
 S = Settings()
@@ -219,6 +222,22 @@ class Normalize(unittest.TestCase):
         self.assertEqual((issue["kind"], issue["assignees"], issue["checks"]), ("issue", [LOGIN], None))
         self.assertEqual(facts_of(issue)["lastComment"], "coderabbitai@2026-12-23T15:00:00Z")
         self.assertEqual(len(fingerprint_of(facts_of(pr))), 40)
+
+
+class PopupGroupOrder(unittest.TestCase):
+    """UT-302: contents/ui/filters.js keeps its own copy of these lists for the popup groups."""
+
+    def js_list(self, name):
+        text = (ROOT / "contents" / "ui" / "filters.js").read_text(encoding="utf-8")
+        match = re.search(r"^var %s = \[(.*?)\];" % name, text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match, name)
+        return re.findall(r'"([^"]*)"', match.group(1))
+
+    def test_reason_order_is_the_backend_severity(self):
+        self.assertEqual(self.js_list("REASON_ORDER"), list(SEVERITY))
+
+    def test_every_backend_relation_has_a_place(self):
+        self.assertEqual(sorted(self.js_list("RELATION_ORDER")), sorted(RELATIONS))
 
 
 if __name__ == "__main__":

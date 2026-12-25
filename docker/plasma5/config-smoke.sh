@@ -7,7 +7,8 @@
 # (config-smoke/tst_config.qml) with stubbed org.kde.plasma.plasmoid and
 # org.kde.plasma.configuration modules (config-smoke/imports/). The pages run
 # the package's real backend (radar.py state, list-sounds, check-sound, act
-# unmute) against a temporary RADAR_STATE_DIR seeded with tests/fake_gh.py.
+# unmute) against a temporary RADAR_STATE_DIR seeded with tests/fake_gh.py, and
+# tests/fake_pw_metadata.sh stands in for pw-metadata (IT-305: the system mute).
 # Fails on a test failure or on any QML error or warning from the package.
 set -euo pipefail
 
@@ -20,10 +21,14 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/state" "$tmp/runtime"
 chmod 700 "$tmp/runtime"
 cp -R "$HERE/config-smoke/." "$tmp/"
+mkdir "$tmp/bin"
+cp "$ROOT/tests/fake_pw_metadata.sh" "$tmp/bin/pw-metadata"
+echo unknown >"$tmp/mute"
 
 export HOME=$tmp/home XDG_RUNTIME_DIR=$tmp/runtime XDG_CONFIG_HOME=$tmp/home/.config \
     XDG_DATA_HOME=$tmp/home/.local/share XDG_CACHE_HOME=$tmp/home/.cache \
     RADAR_STATE_DIR=$tmp/state RADAR_GH=$ROOT/tests/fake_gh.py RADAR_FAKE_SCENARIO=scenario_mixed \
+    PATH=$tmp/bin:$PATH FAKE_PW_STATE=$tmp/mute \
     RADAR_DND=0 PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     QT_QUICK_CONTROLS_STYLE=org.kde.desktop \
     QML2_IMPORT_PATH=$tmp/imports${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}

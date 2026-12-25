@@ -15,13 +15,18 @@ theme, colors, fonts, icons and locale.
 | ![In a panel](docs/screenshots/panel.png) | ![Settings](docs/screenshots/config.png) |
 <!-- /pw:screenshots -->
 
+| Grouped by repository, then status | Choosing the view |
+| --- | --- |
+| ![Grouped by repository, then status](docs/screenshots/grouped.png) | ![Choosing the view](docs/screenshots/view-panel.png) |
+
 <!-- pw:features -->
 ## Features
 
 - **Panel icon at a glance.** A badge counts what needs you. A dot means
   something changed since you last looked, and a ring means something is
   waiting on others. Click to open the list, middle-click to refresh.
-- **Three sections, in a fixed order:**
+- **Every item has one status.** The list is grouped by it by default, in this
+  order:
   - **Needs me**: review requested (also re-requested), changes requested on
     your PR, CI failing, merge conflict, ready to merge, a new comment by a
     human, newly assigned.
@@ -40,7 +45,9 @@ theme, colors, fonts, icons and locale.
   one sound plays per check, chosen by priority, and each class has its own
   sound: pick any installed system sound (your KDE sound theme, Ocean and
   freedesktop are listed) and preview it, or choose a custom file. Do Not
-  Disturb silences the sound.
+  Disturb silences the sound. If your system mutes notification sounds, the
+  *Notifications* settings page says so and where to unmute them. When it cannot
+  tell (it reads PipeWire's saved state), it shows nothing.
   There is no burst of notifications on first run, and you get one "While you
   were away" summary after a suspend or an offline gap.
 - **Filters and search.** Scope settings decide what is tracked at all:
@@ -48,9 +55,20 @@ theme, colors, fonts, icons and locale.
   whose comments count as human. The filter menu narrows the list by type,
   relation, status, reason or repository, and a banner always says how many
   items it hides. A search box matches title, `owner/repo#number` or author.
-- **Sorting.** The sort menu orders the rows inside each section (the
-  sections stay fixed): by priority (the default), most recent activity,
-  waiting longest, repository A–Z, or newest created. It is remembered.
+- **Grouping and sorting.** The View button groups the list by up to three
+  levels, such as repository, then status, or by none for a plain list. You can
+  group by status, repository, organization, reason, relation or type.
+  - *Order of the groups*: repositories and organizations with an item that needs
+    you come first, then the rest, each part A–Z. The other groupings have a fixed
+    order, most pressing first for status and reason.
+  - *One place per item*: an item with several reasons or relations is listed once,
+    under its main one, and its row still shows every reason.
+  - *Collapsing*: click a header to hide its group; the header keeps its count.
+    Each grouping remembers its own collapsed groups.
+  - *Sorting* applies inside the innermost group: by priority (the default), most
+    recent activity, waiting longest, repository A–Z, or newest created.
+
+  All of it is remembered.
 - **Item actions**: open in the browser (marks it seen), mark seen, mark all
   seen, mark as unseen (the item shows as changed again until you see it,
   without a notification), snooze (1 h, 4 h, tomorrow 09:00, or until it changes), mute (unmute
@@ -84,6 +102,7 @@ GitHub Enterprise server.
 | Release file | `…-plasma6.plasmoid` | `…-plasma5.plasmoid` |
 | Backend | `python3` 3.7 or newer (standard library) and `gh` | the same |
 | Sounds (optional) | libcanberra's `canberra-gtk-play` | the same |
+| Muted sounds message (optional) | PipeWire's `pw-metadata` | the same |
 | Sound file dialog | included in Qt 6 | `qml-module-qt-labs-platform` (Debian name; only a recommended package of Plasma there). Without it, the custom sound dialog still works but cannot preselect the current file |
 
 The Plasma 5 package is tested on Debian 12 (Python 3.11). Kubuntu 24.04 and
@@ -100,6 +119,8 @@ there must be a newer version.
   openSUSE) on Plasma 5, used to read the Do Not Disturb state.
 - Optional: libcanberra's `canberra-gtk-play` for sounds. Without it, sound
   is off and the settings page says why.
+- Optional: PipeWire's `pw-metadata`, which lets the settings page tell you when
+  the system mutes notification sounds. Without it, nothing is shown.
 <!-- /pw:requirements -->
 
 ## Installation

@@ -12,10 +12,10 @@ import "labels.js" as Labels
 PlasmaComponents3.ItemDelegate {
     id: row
 
-    required property int index
+    // JSON text of the snapshot item.
     required property string json
-    required property string section
-    property bool collapsed: false
+    // Current row of a list that has the keyboard focus.
+    property bool current: false
     property double nowMs: Date.now()
 
     signal openRequested(var item)
@@ -62,11 +62,9 @@ PlasmaComponents3.ItemDelegate {
         return Kirigami.Theme.disabledTextColor;
     }
 
-    width: ListView.view ? ListView.view.width : implicitWidth
-    height: collapsed ? 0 : implicitHeight
-    visible: height > 0
+    height: implicitHeight
     clip: true
-    highlighted: ListView.isCurrentItem && ListView.view && ListView.view.activeFocus
+    highlighted: current
 
     Behavior on height {
         NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.InOutQuad }

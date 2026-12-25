@@ -106,11 +106,19 @@
 
         <!-- Popup state -->
         <entry name="sortOrder" type="String">
-            <label>Popup sort order inside each section: priority, recent, oldest, repo or created</label>
+            <label>Popup sort order inside the innermost group: priority, recent, oldest, repo or created</label>
             <default>priority</default>
         </entry>
+        <entry name="groupBy" type="StringList">
+            <label>Popup grouping, 1 to 3 levels in order: status, repo, owner, reason, relation, type; or none</label>
+            <default>status</default>
+        </entry>
+        <entry name="collapsedGroups" type="StringList">
+            <label>Collapsed popup groups (opaque keys, managed by the popup)</label>
+            <default></default>
+        </entry>
         <entry name="collapsedSections" type="StringList">
-            <label>Collapsed popup sections (needs_me, changed, waiting)</label>
+            <label>Legacy: collapsed popup sections, imported once into collapsedGroups and then cleared</label>
             <default></default>
         </entry>
     </group>

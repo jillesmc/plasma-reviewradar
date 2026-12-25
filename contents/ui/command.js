@@ -3,8 +3,9 @@
 // engine: shell quoting, command lines, the --settings JSON, snapshot
 // ordering and the tick gate. No Qt calls, so Qt Quick Test covers it.
 
-// Every KConfig key of contents/config/main.xml (group General). The backend
-// receives them all as one --settings JSON object (_dx.md CLI › poll).
+// KConfig keys of contents/config/main.xml sent to the backend as one --settings
+// JSON object (_dx.md CLI › poll): all but the popup's own grouping and collapse
+// state (groupBy, collapsedGroups and the legacy collapsedSections).
 var SETTINGS_KEYS = [
     "ghHost", "notificationsInterval", "fullInterval",
     "includeTeamRequests", "includeDrafts", "includeAssigned", "excludedRepos", "botsAsHumans",
@@ -12,7 +13,7 @@ var SETTINGS_KEYS = [
     "soundNeedsMe", "soundChanged", "soundWaiting",
     "soundNeedsMeSource", "soundChangedSource", "soundWaitingSource",
     "filterTypes", "filterRelations", "filterSections", "filterReasons", "filterRepos",
-    "collapsedSections", "sortOrder"
+    "sortOrder"
 ];
 
 // POSIX single-quote quoting: the command string goes through `sh -c`.
