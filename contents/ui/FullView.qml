@@ -132,6 +132,7 @@ PlasmaExtras.Representation {
     ListModel {
         id: rows
     }
+    // Their grouping: a string, so that rows update only when it really changes.
     property string rowsGrouping: ""
 
     // A new grouping starts over at the top; any other change keeps the
@@ -147,8 +148,8 @@ PlasmaExtras.Representation {
             list.currentIndex = selected;
             return;
         }
-        rowsGrouping = grouping;
         list.model = null;
+        rowsGrouping = grouping;
         Rows.reset(rows, filterView.entries);
         list.model = rows;
         list.currentIndex = -1;
@@ -609,6 +610,7 @@ PlasmaExtras.Representation {
                             readonly property int row: slot.index
                             width: slot.width
                             entry: JSON.parse(slot.json)
+                            groupBy: view.rowsGrouping
                             first: slot.index === 0
                             onToggleRequested: key => view.toggleGroup(key)
                             // Only record it: this also runs while the list destroys its
@@ -632,6 +634,7 @@ PlasmaExtras.Representation {
                             // would animate the height of a row whose title wraps.
                             width: slot.width
                             json: slot.json
+                            groupBy: view.rowsGrouping
                             current: slot.ListView.isCurrentItem && list.activeFocus
                             nowMs: view.nowMs
                             onOpenRequested: item => view.openItem(item)

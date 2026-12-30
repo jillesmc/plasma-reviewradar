@@ -3,10 +3,14 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 
+import "filters.js" as Filters
 import "labels.js" as Labels
 
 // One tracked item: type icon, owner/repo#n, title (2 lines, then elided),
-// reason chips, the change line, relative time and the changed dot. Click or
+// reason chips, the change line, relative time and the changed dot. What the group
+// headers above it already say is left out (`groupBy`), but stays in the tooltip and
+// the accessible name; below a repository header the bare #n leads the chips. The
+// icon and text line up with the innermost header. Click or
 // Enter opens it (and marks it seen); the hover action or Space marks it seen.
 // The More button, a right-click or the Menu key opens the row menu (ItemMenu).
 PlasmaComponents3.ItemDelegate {
@@ -14,6 +18,8 @@ PlasmaComponents3.ItemDelegate {
 
     // JSON text of the snapshot item.
     required property string json
+    // Grouping of the list, comma-separated.
+    property string groupBy: "none"
     // Current row of a list that has the keyboard focus.
     property bool current: false
     property double nowMs: Date.now()
@@ -27,15 +33,16 @@ PlasmaComponents3.ItemDelegate {
     readonly property bool isPr: item.kind === "pr"
     readonly property string terminal: item.terminal || (item.state !== "OPEN" ? item.state : "")
     readonly property string titleText: item.title || ""
-    readonly property string repoText: i18nc("repository and item number", "%1#%2", item.repo, String(item.number))
+    readonly property string refText: Labels.itemRefText(item)
+    readonly property string numberText: Labels.itemNumberText(item, groupBy)
+    readonly property bool underRepo: Filters.groupsBy(groupBy, "repo")
     readonly property string changeLine: item.changed ? Labels.changeLine(item.change) : ""
     readonly property bool canMarkSeen: item.changed
         || (item.reasons || []).some(r => r.code === "new_comment" || r.code === "assigned")
+    // Every chip, for the tooltip and screen readers; the row shows visibleChips.
     readonly property var chips: {
-        const out = [];
+        const out = Labels.reasonChips(item, groupBy);
         const reasons = item.reasons || [];
-        for (const r of reasons)
-            out.push({ text: Labels.reasonText(r), tone: Labels.reasonTone(r.code) });
         if (terminal === "MERGED" || terminal === "CLOSED")
             out.push({ text: Labels.terminalText(terminal), tone: terminal === "MERGED" ? "positive" : "disabled" });
         if (item.isDraft)
@@ -46,6 +53,9 @@ PlasmaComponents3.ItemDelegate {
         }
         return out;
     }
+    readonly property var visibleChips: chips.filter(c => !c.inHeader)
+    // A type header says PR or issue, but not merged or closed.
+    readonly property bool showIcon: terminal === "MERGED" || terminal === "CLOSED" || !Filters.groupsBy(groupBy, "type")
     readonly property string typeIcon: {
         if (terminal === "MERGED")
             return "vcs-merge";
@@ -71,7 +81,7 @@ PlasmaComponents3.ItemDelegate {
     }
 
     Accessible.role: Accessible.Button
-    Accessible.name: [repoText, titleText].concat(chips.map(c => c.text)).concat(changeLine ? [changeLine] : []).join(", ")
+    Accessible.name: [refText, titleText].concat(chips.map(c => c.text)).concat(changeLine ? [changeLine] : []).join(", ")
 
     onClicked: openRequested(item)
 
@@ -83,8 +93,8 @@ PlasmaComponents3.ItemDelegate {
         onClicked: mouse => row.menuRequested(row, mouse.x, mouse.y)
     }
 
-    PlasmaComponents3.ToolTip.text: {
-        const lines = [titleText];
+    readonly property string toolTipText: {
+        const lines = [refText, titleText];
         if (item.author)
             lines.push(i18n("By @%1", item.author));
         if (item.updatedAt)
@@ -94,6 +104,7 @@ PlasmaComponents3.ItemDelegate {
             lines.push(reasons);
         return lines.join("\n");
     }
+    PlasmaComponents3.ToolTip.text: toolTipText
     PlasmaComponents3.ToolTip.visible: hovered && !markSeenButton.hovered && !moreButton.hovered
     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
 
@@ -123,10 +134,13 @@ PlasmaComponents3.ItemDelegate {
         spacing: Kirigami.Units.smallSpacing
 
         Kirigami.Icon {
+            objectName: "typeIcon"
             Layout.alignment: Qt.AlignTop
+            Layout.leftMargin: Filters.itemIndent(row.groupBy) * Kirigami.Units.largeSpacing
             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
             source: row.typeIcon
+            opacity: row.showIcon ? 1 : 0 // keeps its space
         }
 
         ColumnLayout {
@@ -135,7 +149,8 @@ PlasmaComponents3.ItemDelegate {
 
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
-                text: row.repoText
+                visible: !row.underRepo
+                text: row.numberText
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
                 elide: Text.ElideMiddle
@@ -143,6 +158,7 @@ PlasmaComponents3.ItemDelegate {
             }
 
             PlasmaComponents3.Label {
+                objectName: "title"
                 Layout.fillWidth: true
                 text: row.titleText
                 wrapMode: Text.Wrap
@@ -155,10 +171,22 @@ PlasmaComponents3.ItemDelegate {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing / 2
                 spacing: Kirigami.Units.smallSpacing
-                visible: row.chips.length > 0
+                visible: row.underRepo || row.visibleChips.length > 0
+
+                // As high as a chip, so both texts share one baseline.
+                PlasmaComponents3.Label {
+                    objectName: "number"
+                    visible: row.underRepo
+                    height: implicitHeight + Kirigami.Units.smallSpacing
+                    verticalAlignment: Text.AlignVCenter
+                    text: row.numberText
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    textFormat: Text.PlainText
+                }
 
                 Repeater {
-                    model: row.chips
+                    model: row.visibleChips
                     delegate: Chip {
                         required property var modelData
                         text: modelData.text
@@ -184,6 +212,7 @@ PlasmaComponents3.ItemDelegate {
         // so the title never reflows when they appear.
         Item {
             id: trailing
+            objectName: "trailing"
             readonly property bool active: row.hovered || row.highlighted
             Layout.fillHeight: true
             implicitWidth: Math.max(meta.implicitWidth, actions.implicitWidth)

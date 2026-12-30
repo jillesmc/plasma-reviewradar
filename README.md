@@ -62,7 +62,10 @@ theme, colors, fonts, icons and locale.
     you come first, then the rest, each part A–Z. The other groupings have a fixed
     order, most pressing first for status and reason.
   - *One place per item*: an item with several reasons or relations is listed once,
-    under its main one, and its row still shows every reason.
+    under its main one.
+  - *No repetition*: a row leaves out what its group headers already say, such as
+    the repository, the organization or the main reason. Its tooltip still shows
+    everything.
   - *Collapsing*: click a header to hide its group; the header keeps its count.
     Each grouping remembers its own collapsed groups.
   - *Sorting* applies inside the innermost group: by priority (the default), most

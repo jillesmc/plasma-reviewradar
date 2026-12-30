@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 
-// IT-301–IT-303: the View panel, the grouped list and its refreshes in the real
+// IT-301–IT-303, IT-401–IT-403: the View panel, the grouped list, its rows and refreshes in the real
 // FullView.qml (ViewHost.qml); skipped where Plasma components are missing.
 TestCase {
     id: testCase
@@ -464,5 +464,96 @@ TestCase {
         tryVerify(() => row(0) !== null && row(0).entry !== undefined);
         verify(list.contentY <= list.originY);
         compare(list.currentIndex, -1);
+    }
+
+    // Left edge (right edge when mirrored) of a named part of a row, in the window.
+    function edge(item, name) {
+        const part = findChild(item, name);
+        verify(part, name);
+        return part.mapToItem(null, host.mirrored ? part.width : 0, 0).x;
+    }
+
+    // Waits for the rows of a grouping: `headers` of them on top, then an item.
+    function group(groupBy, headers) {
+        host.groupBy = groupBy;
+        tryVerify(() => row(headers) !== null && row(headers).item !== undefined);
+        waitForRendering(host.view);
+        return row(headers);
+    }
+
+    function test_it401_titles_line_up_data() {
+        return [{ tag: "left to right" }, { tag: "right to left", mirrored: true },
+                { tag: "minimum width", minimum: true }, { tag: "minimum width, right to left", minimum: true, mirrored: true }];
+    }
+
+    function test_it401_titles_line_up(data) {
+        host.mirrored = data.mirrored === true;
+        host.items = items(1);                                 // no scroll bar: on Plasma 5 it narrows the rows
+        if (data.minimum)
+            host.width = host.viewMinimumWidth;
+        const plain = group(["none"], 0);
+        const title = edge(plain, "title"), trailing = edge(plain, "trailing"), width = plain.width;
+        const steps = [];
+        for (const groupBy of [["status"], ["owner", "repo"], ["status", "repo", "type"]]) {
+            const levels = groupBy.length;
+            const item = group(groupBy, levels);
+            compare(edge(item, "title"), edge(row(levels - 1), "name"), groupBy.join());
+            compare(edge(item, "trailing"), trailing);
+            compare(item.width, width);
+            steps.push(Math.abs(edge(item, "title") - title));
+        }
+        compare(steps[0], 0);
+        verify(steps[1] > 0);
+        compare(steps[2], steps[1] * 2);
+    }
+
+    function test_it402_type_icon() {
+        const merged = Object.assign(it("M1", "needs_me", "acme/api"), { state: "MERGED" });
+        const closed = Object.assign(it("C1", "needs_me", "acme/api"), { state: "CLOSED" });
+        host.items = [it("N1", "needs_me", "acme/api"), merged, closed];
+        const icons = () => [1, 2, 3].map(i => findChild(row(i), "typeIcon").opacity);
+        const title = edge(group(["status"], 1), "title");
+        tryVerify(() => row(3) !== null);
+        compare(icons(), [1, 1, 1]);
+        compare(edge(group(["type"], 1), "title"), title);
+        tryVerify(() => row(3) !== null);
+        compare(icons(), [0, 1, 1]);
+        compare(edge(row(2), "title"), title);
+    }
+
+    function test_it403_nothing_is_lost() {
+        host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { number: 41, relations: ["review_requested"],
+                          reasons: [{ code: "review_requested" }, { code: "ci_failing" }] })];
+        const cases = [{ by: ["none"], number: "acme/api#41", chips: ["Review requested", "CI failing"] },
+                       { by: ["owner"], number: "api#41", chips: ["Review requested", "CI failing"] },
+                       { by: ["reason"], number: "acme/api#41", chips: ["CI failing"] },
+                       { by: ["owner", "repo", "relation"], number: "#41", chips: ["CI failing"] }];
+        for (const c of cases) {
+            const item = group(c.by, c.by[0] === "none" ? 0 : c.by.length);
+            compare(item.numberText, c.number);
+            compare(item.visibleChips.map(chip => chip.text), c.chips);
+            compare(item.Accessible.name, "acme/api#41, Title N1, Review requested, CI failing");
+            compare(item.toolTipText.split("\n")[0], "acme/api#41");
+            verify(item.toolTipText.indexOf("Review requested, CI failing") > 0);
+        }
+        compare(row(1).title, "api");
+        compare(row(1).Accessible.name, "acme/api, 1 item, level 2, expanded");
+        // An existing row follows the grouping too.
+        const item = row(3);
+        const number = findChild(item, "number");
+        verify(number.visible);
+        item.groupBy = "owner";
+        compare(item.numberText, "api#41");
+        verify(!number.visible);
+        compare(item.visibleChips.length, 2);
+    }
+
+    // The bare number stands on the chips line, also when there are no chips.
+    function test_number_without_chips() {
+        host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { reasons: [] })];
+        const item = group(["repo"], 1);
+        const number = findChild(item, "number");
+        verify(number.visible && number.height > 0);
+        verify(number.mapToItem(item, 0, 0).y > findChild(item, "title").mapToItem(item, 0, 0).y);
     }
 }

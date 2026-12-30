@@ -50,6 +50,55 @@ TestCase {
         compare(Labels.viewButtonText(["none"], "recent"), "View: No grouping · Most recent activity");
     }
 
+    // UT-401: what the number line keeps of owner/repo#n.
+    function test_ut401_number_text() {
+        const item = { repo: "acme/api", number: 41 };
+        const cases = [["none", "acme/api#41"], ["status", "acme/api#41"], ["reason,type", "acme/api#41"],
+                       ["owner", "api#41"], ["status,owner", "api#41"], ["repo", "#41"], ["type,repo", "#41"],
+                       ["owner,repo", "#41"], ["repo,owner", "#41"]];
+        for (const [groupBy, text] of cases)
+            compare(Labels.itemNumberText(item, groupBy), text, groupBy);
+        compare(Labels.itemNumberText(item, ["owner"]), "api#41");
+        compare(Labels.itemNumberText({ repo: "beta", number: 2 }, "owner"), "beta#2");
+        compare(Labels.itemRefText(item), "acme/api#41");
+    }
+
+    // UT-402: the chips a row shows; reasonChips() itself always lists them all.
+    function test_ut402_visible_chips() {
+        const shown = (item, groupBy) => Labels.reasonChips(item, groupBy).filter(c => !c.inHeader).map(c => c.text);
+        const item = { relations: ["authored", "review_requested", "assigned"],
+                       reasons: [{ code: "ci_failing" }, { code: "review_requested" }, { code: "assigned" }] };
+        for (const groupBy of ["none", "status", "repo,owner,type"])
+            compare(shown(item, groupBy), ["CI failing", "Review requested", "Assigned"], groupBy);
+        compare(shown(item, "reason"), ["Review requested", "Assigned"]);
+        compare(shown(item, "status,reason"), ["Review requested", "Assigned"]);
+        compare(shown(item, "relation"), ["CI failing", "Assigned"]);
+        compare(shown(item, "relation,reason"), ["Assigned"]);
+        compare(Labels.reasonChips(item, "relation,reason").map(c => c.text), ["CI failing", "Review requested", "Assigned"]);
+        // more detail than the header has
+        const team = { reasons: [{ code: "team_review", team: "acme/platform" }] };
+        compare(shown(team, "reason"), ["Team review: @acme/platform"]);
+        compare(shown({ reasons: [{ code: "team_review" }] }, "reason"), []);
+        compare(shown({ reasons: [{ code: "new_comment", login: "bob" }] }, "reason"), ["New comment by @bob"]);
+        compare(shown({ reasons: [{ code: "new_comment" }] }, "reason"), []);
+        // listed under another relation, or under Assigned
+        compare(shown({ relations: ["team_requested"], reasons: [{ code: "review_requested" }] }, "relation"), ["Review requested"]);
+        compare(shown({ relations: ["assigned"], reasons: [{ code: "assigned" }] }, "relation"), ["Assigned"]);
+        compare(shown({}, "reason,relation"), []);
+    }
+
+    // UT-403: a repository header is short only below its owner.
+    function test_ut403_header_text() {
+        const repo = { dimension: "repo", value: "acme/api" };
+        for (const groupBy of ["owner,repo", "owner,status,repo", "status,owner,repo"])
+            compare(Labels.headerText(repo, groupBy), "api", groupBy);
+        for (const groupBy of ["repo", "status,repo", "repo,owner", "repo,status,owner"])
+            compare(Labels.headerText(repo, groupBy), "acme/api", groupBy);
+        compare(Labels.headerText({ dimension: "owner", value: "acme" }, "owner,repo"), "acme");
+        compare(Labels.headerText({ dimension: "repo", value: "" }, "owner,repo"), "No repository");
+        compare(Labels.headerText({ dimension: "repo", value: "beta" }, "owner,repo"), "beta");
+    }
+
     // Mark as unseen: the menu toggle wording and the row line (no "Changed:" prefix).
     function test_unseen_texts() {
         compare(Labels.seenToggleText(true), "Mark seen");

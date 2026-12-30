@@ -28,6 +28,7 @@ Window {
     property string sortOrder: "priority"
     property var items: []
     property string searchText: ""
+    property bool mirrored: false
 
     // What the view asked for.
     property var opened: []
@@ -46,6 +47,8 @@ Window {
     UI.FullView {
         id: view
         anchors.fill: parent
+        LayoutMirroring.enabled: host.mirrored
+        LayoutMirroring.childrenInherit: true
         focus: true
         loaded: true
         hasData: true

@@ -9,7 +9,7 @@
     "base_sha256": "7ac4cf52fc6a531acb695187a52f02421decf6cc22d07a7bcd8c6ce3aad4616e"
   },
   "contents/ui/SectionHeader.qml": {
-    "base_sha256": "41dde8993d626f4bea6cd90afc1a6f752d8f77c6595bd98f94bc1015172517a7"
+    "base_sha256": "299278dfdb7fb0376cf1122cda47d8e08972cf577a28a70a6a25288c15677997"
   },
   "contents/ui/SoundPlayer.qml": {
     "base_sha256": "979ac93e4ae9e6146fb105c7280f666a0879d74408e60a663a8912d031950f14"

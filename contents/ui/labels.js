@@ -1,4 +1,5 @@
 .pragma library
+.import "filters.js" as Filters
 // Single source of truth for every word the user sees. The backend sends only
 // codes and parameters; this file turns them into English source strings
 // through i18n()/i18nc()/i18np(), and formats times with Qt.locale().
@@ -282,6 +283,48 @@ function groupText(dimension, value) {
         break;
     }
     return String(value);
+}
+
+// In:  a header entry of Filters.apply() and its grouping.
+// Out: the name the header shows: "api" for acme/api below its owner, else groupText().
+function headerText(entry, groupBy) {
+    var text = groupText(entry.dimension, entry.value);
+    return entry.dimension === "repo" && Filters.ownerAboveRepo(groupBy) ? _repoName(text) : text;
+}
+
+// ---------------------------------------------------------------- rows
+
+// "api" of "acme/api".
+function _repoName(repo) {
+    return String(repo).split("/").slice(1).join("/") || String(repo);
+}
+
+// "acme/api#41", the full reference of an item.
+function itemRefText(item) {
+    return i18nc("repository and item number", "%1#%2", item.repo, String(item.number));
+}
+
+// In:  a snapshot item and the grouping of the list.
+// Out: the part of its reference that no header says: "acme/api#41", "api#41"
+//      below its owner, "#41" below its repository.
+function itemNumberText(item, groupBy) {
+    if (Filters.groupsBy(groupBy, "repo"))
+        return i18nc("item number", "#%1", String(item.number));
+    if (Filters.groupsBy(groupBy, "owner"))
+        return i18nc("repository and item number", "%1#%2", _repoName(item.repo || ""), String(item.number));
+    return itemRefText(item);
+}
+
+// In:  a snapshot item and the grouping of the list.
+// Out: its reason chips, [{text, tone, inHeader}]. inHeader: a header above the item
+//      says exactly the same, so the row leaves the chip out.
+function reasonChips(item, groupBy) {
+    var said = Filters.headerReasons(item, groupBy);
+    return (item.reasons || []).map(function (reason, index) {
+        var text = reasonText(reason);
+        return { text: text, tone: reasonTone(reason.code),
+                 inHeader: said.indexOf(index) >= 0 && text === groupText("reason", reason.code) };
+    });
 }
 
 // View button tooltip / accessible description: "View: Status → Repository · Priority".
