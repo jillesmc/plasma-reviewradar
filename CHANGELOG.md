@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* drop from grouped rows what their headers already say ([d250e0b](https://github.com/jillesmc/plasma-reviewradar/commit/d250e0b780d004585d17a0171aa10b8a846abc4a))
+
+
+### Bug Fixes
+
+* keep the click that closes the Filters menu from opening the item below it ([2380018](https://github.com/jillesmc/plasma-reviewradar/commit/2380018a15b473137dba0eedcd8b3ca419d43db6))
+* keep the click that closes the Filters menu from opening the item below it ([fc3b6d7](https://github.com/jillesmc/plasma-reviewradar/commit/fc3b6d7ee6fcbddad86bc3f1b863ee68dacc4c5f))
+
 ## [0.3.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.2.1...v0.3.0) (2026-12-25)
 
 
