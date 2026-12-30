@@ -238,6 +238,11 @@ TestCase {
         compare(r.entries.filter(e => e.type === "item").map(e => e.key).sort(), ["1", "2", "3", "4", "5", "6"]);
     }
 
+    // The content of an item moves in one header step per level after the first.
+    function test_item_indent() {
+        compare(["none", "status", "status,repo", "status,repo,type"].map(g => Filters.itemIndent(g)), [0, 0, 1, 2]);
+    }
+
     function test_ut302_missing_fields_and_odd_names() {
         const r = grouped([{ id: "x" }, it("y", "pr", "waiting", "constructor/__proto__")], ["repo", "reason", "relation"]);
         compare(outline(r), ["0 constructor/__proto__ 1", "1 open 1", "2 authored 1", "y", "0  1", "1  1", "2  1", "x"]);

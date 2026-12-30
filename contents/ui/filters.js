@@ -252,6 +252,40 @@ function setGroupLevel(groupBy, level, value) {
     return dims.length > 0 ? dims : [NO_GROUPING];
 }
 
+// In:  a grouping.
+// Out: how many header steps the content of an item moves in, so that it lines up
+//      with its innermost header: 0 for one level or none.
+function itemIndent(groupBy) {
+    return Math.max(0, _dimensions(groupBy).length - 1);
+}
+
+// In:  a grouping and a dimension.
+// Out: true when a header above every item names its group in that dimension.
+function groupsBy(groupBy, dimension) {
+    return _dimensions(groupBy).indexOf(dimension) >= 0;
+}
+
+// In:  a grouping.
+// Out: true when a repository header sits below the header of its owner.
+function ownerAboveRepo(groupBy) {
+    var dims = _dimensions(groupBy);
+    var owner = dims.indexOf("owner");
+    return owner >= 0 && owner < dims.indexOf("repo");
+}
+
+// In:  a snapshot item and a grouping.
+// Out: the indexes in item.reasons that a header above the item stands for: the
+//      first one under reason, "review_requested" under that relation.
+function headerReasons(item, groupBy) {
+    var underRequest = groupsBy(groupBy, "relation") && _groupValue(item, "relation") === "review_requested";
+    var out = [];
+    (item.reasons || []).forEach(function (reason, index) {
+        if ((index === 0 && groupsBy(groupBy, "reason")) || (underRequest && reason.code === "review_requested"))
+            out.push(index);
+    });
+    return out;
+}
+
 // The main value of an item in a dimension: the group it is listed under.
 // "" means it has none; repositories and owners are lower-cased.
 function _groupValue(item, dimension) {
@@ -442,7 +476,7 @@ function _flatten(group, level, dims, collapsed, out) {
 //         key        stable opaque key (groupKey), the argument of toggleCollapsed();
 //         level      0 for the outermost;
 //         value      the code of the group ("" for none), or for repo and owner the
-//                    name to show; Labels.groupText(dimension, value) is its text;
+//                    full name; Labels.headerText(entry, groupBy) is the text to show;
 //         visible    listed items in this group; total counts the hidden ones too.
 //     {type: "item", key, item}
 //         key        the item id; item is the snapshot item.

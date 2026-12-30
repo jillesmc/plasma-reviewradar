@@ -8,13 +8,16 @@ import "labels.js" as Labels
 
 // Clickable group header: chevron, group name and count ("2/5" while view filters
 // or the search hide some of the group, US-023.AC-3). Deeper levels are slightly
-// indented and lighter; "Needs me" is red at every level. Clicking (or Space/Enter
-// when focused) collapses or expands the group.
+// indented and lighter; "Needs me" is red at every level. A repository below its
+// owner shows its short name; screen readers get the full one. Clicking (or
+// Space/Enter when focused) collapses or expands the group.
 PlasmaComponents3.ItemDelegate {
     id: header
 
     // Header entry of Filters.apply().
     required property var entry
+    // Grouping of the list, comma-separated.
+    property string groupBy: "none"
     // The first header sits right under the search field; every later outermost one
     // gets largeSpacing of air above it (outside its hover background), so groups
     // read as groups instead of one long run of rows. Nested ones get smallSpacing.
@@ -22,7 +25,7 @@ PlasmaComponents3.ItemDelegate {
 
     signal toggleRequested(string key)
 
-    readonly property string title: Labels.groupText(entry.dimension, entry.value)
+    readonly property string title: Labels.headerText(entry, groupBy)
     readonly property bool needsMe: entry.dimension === "status" && entry.value === "needs_me"
     readonly property real strength: needsMe ? 1 : 1 - entry.level * 0.15
 
@@ -32,7 +35,8 @@ PlasmaComponents3.ItemDelegate {
     // delegates and skips those out of view: FullView moves the focus by row.
     activeFocusOnTab: false
     Accessible.role: Accessible.Button
-    Accessible.name: Labels.groupHeaderText(title, entry.visible, entry.level, entry.collapsed)
+    Accessible.name: Labels.groupHeaderText(Labels.groupText(entry.dimension, entry.value),
+                                            entry.visible, entry.level, entry.collapsed)
 
     onClicked: toggleRequested(entry.key)
     Keys.onPressed: event => {
@@ -45,8 +49,9 @@ PlasmaComponents3.ItemDelegate {
     contentItem: RowLayout {
         spacing: Kirigami.Units.smallSpacing
 
-        // A small chevron centered in a smallMedium-wide box: an outermost name
-        // starts on the same column as the rows' text (their type icon is smallMedium).
+        // A small chevron centered in a smallMedium-wide box: the innermost name starts
+        // on the same column as the rows' text (their type icon is smallMedium, and
+        // ItemRow moves in by the same step per level).
         Kirigami.Icon {
             Layout.leftMargin: header.entry.level * Kirigami.Units.largeSpacing
             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
@@ -56,6 +61,7 @@ PlasmaComponents3.ItemDelegate {
         }
 
         Kirigami.Heading {
+            objectName: "name"
             Layout.fillWidth: true
             level: 5
             text: header.title
