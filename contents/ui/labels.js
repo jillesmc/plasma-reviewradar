@@ -304,15 +304,19 @@ function itemRefText(item) {
     return i18nc("repository and item number", "%1#%2", item.repo, String(item.number));
 }
 
+// "#41", the text before the title of a row.
+function itemNumberText(item) {
+    return i18nc("item number", "#%1", String(item.number));
+}
+
 // In:  a snapshot item and the grouping of the list.
-// Out: the part of its reference that no header says: "acme/api#41", "api#41"
-//      below its owner, "#41" below its repository.
-function itemNumberText(item, groupBy) {
+// Out: the part of its repository that no header says, the line above the title:
+//      "acme/api", "api" below its owner, "" below its repository.
+function itemRepoText(item, groupBy) {
     if (Filters.groupsBy(groupBy, "repo"))
-        return i18nc("item number", "#%1", String(item.number));
-    if (Filters.groupsBy(groupBy, "owner"))
-        return i18nc("repository and item number", "%1#%2", _repoName(item.repo || ""), String(item.number));
-    return itemRefText(item);
+        return "";
+    var repo = String(item.repo || "");
+    return Filters.groupsBy(groupBy, "owner") ? _repoName(repo) : repo;
 }
 
 // In:  a snapshot item and the grouping of the list.
@@ -352,15 +356,42 @@ function sectionCountText(visible, total) {
     return i18nc("section count: visible/total", "%1/%2", v, Number(total).toLocaleString(Qt.locale(), "f", 0));
 }
 
-function hiddenText(count) {
+// Banner over a list that is not complete. `cause` is Filters.hiddenCause().
+function hiddenText(count, cause) {
+    switch (cause) {
+    case "favorites":
+        return i18np("%1 hidden, not in your favorites", "%1 hidden, not in your favorites", count);
+    case "both":
+        return i18np("%1 hidden by favorites and filters", "%1 hidden by favorites and filters", count);
+    }
     return i18np("%1 hidden by filters", "%1 hidden by filters", count);
 }
 
-// Mark-all confirmation (US-009.AC-1): "Marked 6 seen · 3 hidden by filters not affected".
+// Message in place of a list with no item left, by star, filters or search.
+function noMatchesText(cause, search) {
+    return cause === "favorites" && String(search || "").trim() === ""
+        ? i18n("No items in your favorite repositories") : i18n("No items match your filters");
+}
+
+// Star button tooltip.
+function starText(favoritesOnly) {
+    return favoritesOnly ? i18n("Showing only favorites") : i18n("Show only favorites");
+}
+
+function noFavoritesText() {
+    return i18n("No favorites yet. Open the menu of an item and choose Add to favorites.");
+}
+
+// Row menu entry of a repository.
+function favoriteToggleText(repo, isFavorite) {
+    return isFavorite ? i18n("Remove %1 from favorites", repo) : i18n("Add %1 to favorites", repo);
+}
+
+// Mark-all confirmation (US-009.AC-1): "Marked 6 seen · 3 not shown, not affected".
 function markedAllText(marked, hidden) {
     var text = i18np("Marked %1 seen", "Marked %1 seen", marked);
     if (hidden > 0)
-        text += " · " + i18np("%1 hidden by filters not affected", "%1 hidden by filters not affected", hidden);
+        text += " · " + i18np("%1 not shown, not affected", "%1 not shown, not affected", hidden);
     return text;
 }
 

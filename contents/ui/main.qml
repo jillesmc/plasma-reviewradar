@@ -59,12 +59,17 @@ PlasmoidItem {
         filterReasons: Plasmoid.configuration.filterReasons,
         filterRepos: Plasmoid.configuration.filterRepos
     })
+    // Favorite repositories and the star that lists only them (list only, like the
+    // filters). Without favorites the star is off, whatever is stored.
+    readonly property var favoriteRepos: Filters.normalizeFavorites(Plasmoid.configuration.favoriteRepos)
+    readonly property bool favoritesOnly: Plasmoid.configuration.favoritesOnly && favoriteRepos.length > 0
     // Popup grouping, collapsed groups and sort order (persisted; list only, like the filters).
     readonly property var groupBy: Filters.normalizeGroupBy(Plasmoid.configuration.groupBy)
     readonly property var collapsedGroups: Filters.normalizeCollapsed(Plasmoid.configuration.collapsedGroups)
     readonly property string sortOrder: Filters.normalizeSort(Plasmoid.configuration.sortOrder)
     readonly property var filterView: Filters.apply(snapshot ? snapshot.items : [], viewFilters, searchText,
-                                                       sortOrder, groupBy, collapsedGroups)
+                                                       sortOrder, groupBy, collapsedGroups,
+                                                       favoritesOnly ? favoriteRepos : [])
     // resetAt while the primary rate limit is exhausted: refresh is disabled (US-032.AC-2).
     readonly property string refreshBlockedUntil: Command.refreshBlockedUntil(snapshot, nowMs)
 
@@ -77,6 +82,7 @@ PlasmoidItem {
     Component.onCompleted: {
         Labels.install(i18n, i18nc, i18np, root);
         importCollapsedSections();
+        turnStarOffWithoutFavorites();
     }
     Component.onDestruction: Labels.uninstall(root)
 
@@ -169,8 +175,8 @@ PlasmoidItem {
         act("unseen", [id]);
     }
 
-    // Marks every listed item seen; items hidden by the view filters or the
-    // search are passed as --except and keep their state (US-009.AC-1).
+    // Marks every listed item seen; items hidden by the view filters, the star or
+    // the search are passed as --except and keep their state (US-009.AC-1).
     function markAllSeen() {
         if (filterView.anyChanged > 0)
             act("seen-all", filterView.hiddenIds);
@@ -188,6 +194,21 @@ PlasmoidItem {
             Plasmoid.configuration[Filters.CONFIG_KEYS[group]] = [];
         searchText = "";
     }
+
+    function toggleFavorite(repo) {
+        Plasmoid.configuration.favoriteRepos = Filters.toggleFavorite(favoriteRepos, repo);
+    }
+
+    // The last favorite is gone, removed here or in the settings: store the star as
+    // off, so that the next favorite does not turn it on.
+    function turnStarOffWithoutFavorites() {
+        if (Plasmoid.configuration.favoritesOnly && favoriteRepos.length === 0)
+            Plasmoid.configuration.favoritesOnly = false;
+    }
+
+    // Later: this signal can come while favoritesOnly is evaluated, and writing the
+    // setting then is a binding loop.
+    onFavoriteReposChanged: Qt.callLater(turnStarOffWithoutFavorites)
 
     function setGroupLevel(level, dimension) {
         Plasmoid.configuration.groupBy = Filters.setGroupLevel(groupBy, level, dimension);
@@ -336,6 +357,8 @@ PlasmoidItem {
         expanded: root.expanded
         filterView: root.filterView
         filters: root.viewFilters
+        favorites: root.favoriteRepos
+        favoritesOnly: root.favoritesOnly
         sortOrder: root.sortOrder
         searchText: root.searchText
         onOpenItem: item => root.openItem(item)
@@ -352,6 +375,8 @@ PlasmoidItem {
         onToggleFilter: (group, value) => root.toggleFilter(group, value)
         onSortRequested: order => Plasmoid.configuration.sortOrder = Filters.normalizeSort(order)
         onClearFilters: root.clearFilters()
+        onToggleFavorite: repo => root.toggleFavorite(repo)
+        onFavoritesOnlyRequested: on => Plasmoid.configuration.favoritesOnly = on
         onCloseRequested: root.expanded = false
     }
 }

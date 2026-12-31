@@ -50,16 +50,19 @@ TestCase {
         compare(Labels.viewButtonText(["none"], "recent"), "View: No grouping · Most recent activity");
     }
 
-    // UT-401: what the number line keeps of owner/repo#n.
-    function test_ut401_number_text() {
+    // UT-505: the number before the title, and what the line above it keeps of owner/repo.
+    function test_ut505_number_and_repo_text() {
         const item = { repo: "acme/api", number: 41 };
-        const cases = [["none", "acme/api#41"], ["status", "acme/api#41"], ["reason,type", "acme/api#41"],
-                       ["owner", "api#41"], ["status,owner", "api#41"], ["repo", "#41"], ["type,repo", "#41"],
-                       ["owner,repo", "#41"], ["repo,owner", "#41"]];
-        for (const [groupBy, text] of cases)
-            compare(Labels.itemNumberText(item, groupBy), text, groupBy);
-        compare(Labels.itemNumberText(item, ["owner"]), "api#41");
-        compare(Labels.itemNumberText({ repo: "beta", number: 2 }, "owner"), "beta#2");
+        const cases = [["none", "acme/api"], ["status", "acme/api"], ["reason,type", "acme/api"],
+                       ["owner", "api"], ["status,owner", "api"], ["repo", ""], ["type,repo", ""],
+                       ["owner,repo", ""], ["repo,owner", ""]];
+        for (const [groupBy, text] of cases) {
+            compare(Labels.itemRepoText(item, groupBy), text, groupBy);
+            compare(Labels.itemNumberText(item, groupBy), "#41", groupBy);
+        }
+        compare(Labels.itemNumberText(item), "#41");
+        compare(Labels.itemRepoText(item, ["owner"]), "api");
+        compare(Labels.itemRepoText({ repo: "beta", number: 2 }, "owner"), "beta");
         compare(Labels.itemRefText(item), "acme/api#41");
     }
 
@@ -126,13 +129,32 @@ TestCase {
         compare(Labels.summaryBody({ kind: "catch_up", counts: { needs_me: 2, changed: 3 } }), "2 need you, 3 changed");
     }
 
+    // UT-504: what is said when the star, the filters or both hide items.
+    function test_ut504_star_texts() {
+        compare(Labels.hiddenText(12, "favorites"), "12 hidden, not in your favorites");
+        compare(Labels.hiddenText(1, "favorites"), "1 hidden, not in your favorites");
+        compare(Labels.hiddenText(12, "filters"), "12 hidden by filters");
+        compare(Labels.hiddenText(1, "filters"), "1 hidden by filters");
+        compare(Labels.hiddenText(12, "both"), "12 hidden by favorites and filters");
+        compare(Labels.hiddenText(1, "both"), "1 hidden by favorites and filters");
+        compare(Labels.noMatchesText("favorites", ""), "No items in your favorite repositories");
+        compare(Labels.noMatchesText("favorites", "  "), "No items in your favorite repositories");
+        for (const [cause, search] of [["favorites", "x"], ["filters", ""], ["both", ""], ["", "x"]])
+            compare(Labels.noMatchesText(cause, search), "No items match your filters", cause);
+        compare(Labels.markedAllText(1, 12), "Marked 1 seen · 12 not shown, not affected");
+        compare(Labels.markedAllText(12, 1), "Marked 12 seen · 1 not shown, not affected");
+        compare([false, true].map(Labels.starText), ["Show only favorites", "Showing only favorites"]);
+        compare(Labels.favoriteToggleText("acme/api", false), "Add acme/api to favorites");
+        compare(Labels.favoriteToggleText("acme/api", true), "Remove acme/api from favorites");
+    }
+
     function test_filter_and_scope_texts() {
         compare(Labels.groupHeaderText("Needs me", 2, 0, false), "Needs me, 2 items, level 1, expanded");
         compare(Labels.groupHeaderText("acme/api", 1, 1, true), "acme/api, 1 item, level 2, collapsed");
         compare(Labels.sectionCountText(5, 5), "5");
         compare(Labels.sectionCountText(2, 5), "2/5");
         compare(Labels.hiddenText(7), "7 hidden by filters");
-        compare(Labels.markedAllText(6, 3), "Marked 6 seen · 3 hidden by filters not affected");
+        compare(Labels.markedAllText(6, 3), "Marked 6 seen · 3 not shown, not affected");
         compare(Labels.markedAllText(1, 0), "Marked 1 seen");
         compare(Labels.silencedParts({ out_of_scope: 4, snoozed: 2, muted: 1 }).map(p => p.text).join(" · "),
                 "4 out of scope · 2 snoozed · 1 muted");

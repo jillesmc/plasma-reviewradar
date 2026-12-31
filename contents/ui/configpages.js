@@ -1,7 +1,9 @@
 .pragma library
 .import "command.js" as Command
-// Pure helpers for the settings pages (configGeneral.qml, configNotifications.qml):
-// backend command lines, the API-usage hint and the sound source picker model.
+.import "filters.js" as Filters
+// Pure helpers for the settings pages (configGeneral.qml, configFavorites.qml,
+// configNotifications.qml): backend command lines, the API-usage hint, the repository
+// suggestions and the sound source picker model.
 // No Qt calls, so Qt Quick Test covers it. Wording lives in labels.js.
 
 // GraphQL points of one full query before the first full run reports
@@ -79,6 +81,27 @@ function fastChecksUnavailable(state) {
 function refreshScopeCommand(host) {
     var h = String(host || "").trim();
     return "gh auth refresh -s notifications" + (h && h !== "github.com" ? " --hostname " + h : "");
+}
+
+// ---------------------------------------------------------------- Favorites page
+
+// Tracked repositories of a `state` document, A–Z; none for null or an error.
+function trackedRepos(state) {
+    var items = state && !state.error && state.items ? state.items : {};
+    var repos = Object.keys(items).map(function (id) {
+        return items[id] && items[id].node ? String(items[id].node.repo || "") : "";
+    });
+    return Filters.normalizeFavorites(repos).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+}
+
+// The tracked repositories to offer for the typed text: those that contain it, except
+// favorites and the text itself.
+function suggestions(tracked, favorites, text) {
+    var typed = String(text || "").trim().toLowerCase();
+    return (tracked || []).filter(function (repo) {
+        var key = repo.toLowerCase();
+        return key !== typed && key.indexOf(typed) >= 0 && !Filters.isFavorite(repo, favorites);
+    });
 }
 
 // ---------------------------------------------------------------- Notifications page

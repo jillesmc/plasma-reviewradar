@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 
-// IT-301–IT-303, IT-401–IT-403: the View panel, the grouped list, its rows and refreshes in the real
+// IT-301–IT-303, IT-401–IT-403, IT-501, IT-503, IT-504: the View panel, the grouped list, its rows and refreshes in the real
 // FullView.qml (ViewHost.qml); skipped where Plasma components are missing.
 TestCase {
     id: testCase
@@ -30,7 +30,10 @@ TestCase {
     function cleanup() {
         if (host)
             host.destroy();
-        host = null;
+        // Wait for the end of the view, which also sets `host` to null. Clearing `host` here lets
+        // the garbage collector empty the action lists of a view that still exists, and on Qt 5.15
+        // Kirigami crashes when it then finishes a message button (ActionToolBar.qml, iconDelegate).
+        tryVerify(() => host === null);
     }
 
     function it(id, section, repo, kind) {
@@ -492,15 +495,15 @@ TestCase {
         if (data.minimum)
             host.width = host.viewMinimumWidth;
         const plain = group(["none"], 0);
-        const title = edge(plain, "title"), trailing = edge(plain, "trailing"), width = plain.width;
+        const title = edge(plain, "number"), trailing = edge(plain, "trailing"), width = plain.width;
         const steps = [];
         for (const groupBy of [["status"], ["owner", "repo"], ["status", "repo", "type"]]) {
             const levels = groupBy.length;
             const item = group(groupBy, levels);
-            compare(edge(item, "title"), edge(row(levels - 1), "name"), groupBy.join());
+            compare(edge(item, "number"), edge(row(levels - 1), "name"), groupBy.join());
             compare(edge(item, "trailing"), trailing);
             compare(item.width, width);
-            steps.push(Math.abs(edge(item, "title") - title));
+            steps.push(Math.abs(edge(item, "number") - title));
         }
         compare(steps[0], 0);
         verify(steps[1] > 0);
@@ -524,13 +527,15 @@ TestCase {
     function test_it403_nothing_is_lost() {
         host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { number: 41, relations: ["review_requested"],
                           reasons: [{ code: "review_requested" }, { code: "ci_failing" }] })];
-        const cases = [{ by: ["none"], number: "acme/api#41", chips: ["Review requested", "CI failing"] },
-                       { by: ["owner"], number: "api#41", chips: ["Review requested", "CI failing"] },
-                       { by: ["reason"], number: "acme/api#41", chips: ["CI failing"] },
-                       { by: ["owner", "repo", "relation"], number: "#41", chips: ["CI failing"] }];
+        const cases = [{ by: ["none"], repo: "acme/api", chips: ["Review requested", "CI failing"] },
+                       { by: ["owner"], repo: "api", chips: ["Review requested", "CI failing"] },
+                       { by: ["reason"], repo: "acme/api", chips: ["CI failing"] },
+                       { by: ["owner", "repo", "relation"], repo: "", chips: ["CI failing"] }];
         for (const c of cases) {
             const item = group(c.by, c.by[0] === "none" ? 0 : c.by.length);
-            compare(item.numberText, c.number);
+            compare(findChild(item, "number").text, "#41");
+            compare(findChild(item, "repo").text, c.repo);
+            compare(findChild(item, "repo").visible, c.repo !== "");
             compare(item.visibleChips.map(chip => chip.text), c.chips);
             compare(item.Accessible.name, "acme/api#41, Title N1, Review requested, CI failing");
             compare(item.toolTipText.split("\n")[0], "acme/api#41");
@@ -540,20 +545,235 @@ TestCase {
         compare(row(1).Accessible.name, "acme/api, 1 item, level 2, expanded");
         // An existing row follows the grouping too.
         const item = row(3);
-        const number = findChild(item, "number");
-        verify(number.visible);
+        const repo = findChild(item, "repo");
+        verify(!repo.visible);
         item.groupBy = "owner";
-        compare(item.numberText, "api#41");
-        verify(!number.visible);
+        compare(repo.text, "api");
+        verify(repo.visible);
         compare(item.visibleChips.length, 2);
     }
 
-    // The bare number stands on the chips line, also when there are no chips.
-    function test_number_without_chips() {
+    function test_it501_number_leads_the_title_data() {
+        const out = [];
+        for (const by of [["none"], ["owner"], ["repo"], ["owner", "repo", "type"]]) {
+            for (const mirrored of [false, true])
+                out.push({ tag: by.join() + (mirrored ? ", right to left" : ""), by: by, mirrored: mirrored });
+        }
+        return out;
+    }
+
+    // The number is whole, bold and on the first line of a title that wraps beside it.
+    function test_it501_number_leads_the_title(data) {
+        host.mirrored = data.mirrored;
+        host.width = host.viewMinimumWidth;
+        const words = "Fix pagination of the audit log when a filter and a date range are both set and the page is the last one";
+        host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { number: 12345, title: words })];
+        const levels = data.by[0] === "none" ? 0 : data.by.length;
+        const item = group(data.by, levels);
+        const number = findChild(item, "number"), title = findChild(item, "title"), repo = findChild(item, "repo");
+        compare(number.text, "#12345");
+        compare(number.font.bold, true);
+        compare(title.font.bold, false);
+        compare(number.color, title.color);
+        compare(number.font.pixelSize, title.font.pixelSize);
+        verify(!number.truncated && number.lineCount === 1 && number.width >= number.contentWidth);
+        compare(title.lineCount, 2);
+        fuzzyCompare(number.mapToItem(item, 0, number.baselineOffset).y, title.mapToItem(item, 0, title.baselineOffset).y, 0.5);
+        // Both lines of the title are beside the number, before the trailing column.
+        const side = (part, end) => part.mapToItem(null, host.mirrored !== end ? part.width : 0, 0).x;
+        const after = (a, b) => host.mirrored ? a < b : a > b;
+        verify(after(side(title, false), side(number, true)));
+        verify(!after(side(title, true), side(findChild(item, "trailing"), false)));
+        if (levels > 0)
+            compare(edge(item, "number"), edge(row(levels - 1), "name"));
+        const under = data.by.indexOf("repo") >= 0;
+        compare(repo.visible, !under);
+        if (!under) {
+            compare(edge(item, "number"), edge(item, "repo"));
+            verify(repo.mapToItem(item, 0, repo.height).y <= title.mapToItem(item, 0, 0).y);
+        }
+        // The text itself starts there, also when the layout runs against its language.
+        const align = data.mirrored ? Text.AlignRight : Text.AlignLeft;
+        compare(title.effectiveHorizontalAlignment, align);
+        compare(repo.effectiveHorizontalAlignment, align);
+        compare(item.toolTipText.split("\n")[0], "acme/api#12345");
+        compare(item.Accessible.name, "acme/api#12345, " + words + ", Open");
+    }
+
+    // No chips: no line for them, and the number stays with the title.
+    function test_it501_no_chips() {
         host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { reasons: [] })];
         const item = group(["repo"], 1);
-        const number = findChild(item, "number");
-        verify(number.visible && number.height > 0);
-        verify(number.mapToItem(item, 0, 0).y > findChild(item, "title").mapToItem(item, 0, 0).y);
+        compare(findChild(item, "chips").visible, false);
+        verify(findChild(item, "number").visible);
+        // With chips, the number is not among them.
+        host.items = [it("N1", "needs_me", "acme/api")];
+        tryVerify(() => row(1) && findChild(row(1), "chips").visible);
+        const parts = Array.prototype.slice.call(findChild(row(1), "chips").children);
+        compare(parts.filter(part => part.text !== undefined).map(part => part.text), ["Open"]);
+    }
+
+    function star() {
+        return findChild(host.view, "starButton");
+    }
+
+    // The action buttons of a message are made by its style: ask for the action itself.
+    function trigger(message) {
+        verify(message.visible);
+        (message.helpfulAction || message.actions[0]).trigger();
+    }
+
+    function test_it503_star() {
+        host.favorites = ["acme/web"];
+        const button = star(), banner = findChild(host.view, "hiddenBanner");
+        compare([button.checked, button.icon.name], [false, "non-starred-symbolic"]);
+        verify(!banner.visible);
+        mouseClick(button);
+        compare(host.favoritesOnly, true);
+        compare([button.checked, button.icon.name], [true, "starred-symbolic"]);
+        compare(button.Accessible.name, "Show only favorites");
+        compare(button.Accessible.checked, true);
+        compare(headerNames(), ["0 Waiting on others"]);
+        compare(list.count, 2);
+        verify(banner.visible);
+        compare(banner.text, "4 hidden, not in your favorites");
+        mouseClick(button);
+        compare(host.favoritesOnly, false);
+        compare(button.Accessible.checked, false);
+        compare(list.count, 7);
+        verify(!banner.visible);
+        // Every key acts once.
+        button.forceActiveFocus(Qt.TabFocusReason);
+        for (const key of [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter]) {
+            const before = host.favoritesOnly;
+            keyClick(key);
+            compare(host.favoritesOnly, !before, "key " + key);
+        }
+        compare(host.requests, ["star true", "star false", "star true", "star false", "star true"]);
+        // The star hides nothing: no banner, and the button still shows it.
+        host.favorites = ["acme/web", "acme/api"];
+        verify(!banner.visible);
+        compare(button.checked, true);
+    }
+
+    function test_it503_tab_reaches_the_star() {
+        star().forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Tab);
+        verify(button.activeFocus);                            // View comes next
+        keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
+        verify(star().activeFocus);
+    }
+
+    function test_it503_no_favorites_yet() {
+        const message = findChild(host.view, "noFavoritesMessage");
+        verify(!message.visible);
+        mouseClick(star());
+        tryCompare(message, "visible", true);
+        tryVerify(() => message.height > 0);
+        compare(message.text, "No favorites yet. Open the menu of an item and choose Add to favorites.");
+        compare([star().checked, host.favoritesOnly, list.count], [false, false, 7]);
+        compare(host.requests, []);
+        trigger(message);
+        compare(host.requests, ["configure"]);
+        // It leaves with the star, its close button, a first favorite and the popup.
+        mouseClick(star());
+        tryCompare(message, "visible", false);
+        const leave = [() => { message.visible = false; },     // what the close button does
+                       () => { host.favorites = ["acme/api"]; },
+                       () => { host.view.expanded = false; }];
+        for (const action of leave) {
+            host.favorites = [];
+            host.view.expanded = true;
+            mouseClick(star());
+            tryCompare(message, "visible", true);
+            action();
+            tryCompare(message, "visible", false);
+            compare(host.view.noFavoritesVisible, false);
+        }
+        compare(host.requests, ["configure"]);
+        // Also with nothing else above the list.
+        host.view.expanded = true;
+        host.items = [];
+        mouseClick(star());
+        tryCompare(message, "visible", true);
+    }
+
+    function test_it503_six_buttons_at_the_minimum_width_data() {
+        return [{ tag: "left to right" }, { tag: "right to left", mirrored: true }];
+    }
+
+    function test_it503_six_buttons_at_the_minimum_width(data) {
+        host.mirrored = data.mirrored === true;
+        host.width = host.viewMinimumWidth;
+        waitForRendering(host.view);
+        const names = ["refreshButton", "markAllButton", "starButton", "viewButton", "filterButton", "settingsButton"];
+        const spans = names.map(name => {
+            const part = findChild(host.view, name);
+            verify(part && part.visible, name);
+            verify(part.width >= part.implicitWidth, name);
+            const x = part.mapToItem(null, 0, 0).x;
+            verify(x >= 0 && x + part.width <= host.width, name);
+            return { from: x, to: x + part.width };
+        });
+        if (data.mirrored)
+            spans.reverse();
+        for (let i = 1; i < spans.length; ++i)
+            verify(spans[i].from >= spans[i - 1].to, names[i]);
+    }
+
+    function test_it504_show_all_data() {
+        const pr = { types: ["pr"] }, none = ["other/repo"], web = ["acme/web"];
+        return [
+            { tag: "banner, star", star: true, favorites: web, search: "I1", text: "4 hidden, not in your favorites", keepsSearch: true },
+            { tag: "banner, filters", filters: { types: ["issue"] }, favorites: web, search: "I1", text: "4 hidden by filters" },
+            { tag: "banner, both", star: true, filters: pr, favorites: ["acme/api"], text: "1 hidden by favorites and filters" },
+            { tag: "empty, star", star: true, favorites: none, empty: "No items in your favorite repositories" },
+            { tag: "empty, star and search", star: true, favorites: web, search: "zzz", empty: "No items match your filters" },
+            { tag: "empty, search", favorites: web, search: "zzz", empty: "No items match your filters" },
+            { tag: "empty, filters", filters: { repos: none }, favorites: web, empty: "No items match your filters" },
+            { tag: "empty, both", star: true, filters: pr, favorites: web, empty: "No items match your filters" }
+        ];
+    }
+
+    function test_it504_show_all(data) {
+        host.favorites = data.favorites;
+        host.filters = data.filters || {};
+        host.searchText = data.search || "";
+        host.favoritesOnly = data.star === true;
+        const message = findChild(host.view, data.empty ? "noMatchesMessage" : "hiddenBanner");
+        tryCompare(message, "visible", true);
+        compare(message.text, data.empty || data.text);
+        trigger(message);
+        compare(host.favoritesOnly, false);
+        compare(host.view.filtersActive, false);
+        compare(host.searchText, data.keepsSearch ? data.search : "");
+        compare(host.favorites, data.favorites);
+        compare(host.view.placeholderState, "");
+        verify(!findChild(host.view, "hiddenBanner").visible);
+        if (!data.keepsSearch)
+            tryCompare(list, "count", 7);
+    }
+
+    function test_it504_clear_filters_keeps_the_star() {
+        host.favorites = ["acme/api"];
+        host.favoritesOnly = true;
+        host.filters = { types: ["pr"] };
+        findChild(host.view, "filterMenu").clearRequested();
+        compare(host.view.filtersActive, false);
+        compare(host.favoritesOnly, true);
+        compare(findChild(host.view, "hiddenBanner").text, "1 hidden, not in your favorites");
+    }
+
+    // The last favorite goes: everything shows again.
+    function test_it504_nothing_tracked_or_no_favorite_left() {
+        host.favorites = ["acme/web"];
+        host.favoritesOnly = true;
+        host.view.toggleFavorite("ACME/web");
+        compare([host.favorites.length, host.favoritesOnly, star().checked], [0, false, false]);
+        compare(list.count, 7);
+        host.favorites = ["acme/web"];
+        host.favoritesOnly = true;
+        host.items = [];
+        compare(host.view.placeholderState, "all_clear");
     }
 }

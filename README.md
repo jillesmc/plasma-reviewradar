@@ -36,7 +36,8 @@ theme, colors, fonts, icons and locale.
   - **Waiting on others**: awaiting review, checks running, awaiting the
     author, open issues.
 
-  Each row shows why it is there, using reason chips and a change summary.
+  Each row starts with the item's number, in bold, and shows why it is there,
+  using reason chips and a change summary.
 - **Tracks your account's open items**: PRs you authored, review requests
   (team requests optional), PRs you reviewed, issues you opened, and items
   assigned to you.
@@ -55,6 +56,11 @@ theme, colors, fonts, icons and locale.
   whose comments count as human. The filter menu narrows the list by type,
   relation, status, reason or repository, and a banner always says how many
   items it hides. A search box matches title, `owner/repo#number` or author.
+- **Favorites.** Mark a repository as favorite from the menu of any of its items,
+  or in the *Favorites* settings page. The star button switches the list between
+  your favorites and everything, and is remembered. It adds up with the filters
+  and the search, and *Show all* on the banner undoes both. Only the list
+  changes: the icon, notifications and sounds still cover everything.
 - **Grouping and sorting.** The View button groups the list by up to three
   levels, such as repository, then status, or by none for a plain list. You can
   group by status, repository, organization, reason, relation or type.

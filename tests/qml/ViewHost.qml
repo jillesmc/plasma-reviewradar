@@ -28,6 +28,9 @@ Window {
     property string sortOrder: "priority"
     property var items: []
     property string searchText: ""
+    property var filters: ({})
+    property var favorites: []
+    property bool favoritesOnly: false
     property bool mirrored: false
 
     // What the view asked for.
@@ -53,7 +56,11 @@ Window {
         loaded: true
         hasData: true
         expanded: true
-        filterView: Filters.apply(host.items, {}, host.searchText, host.sortOrder, host.groupBy, host.collapsedGroups)
+        filterView: Filters.apply(host.items, host.filters, host.searchText, host.sortOrder, host.groupBy, host.collapsedGroups,
+                                  host.favoritesOnly ? host.favorites : [])
+        filters: Filters.normalize(host.filters)
+        favorites: host.favorites
+        favoritesOnly: host.favoritesOnly
         sortOrder: host.sortOrder
         searchText: host.searchText
         onSearchEdited: text => { host.searchText = text; }
@@ -68,6 +75,21 @@ Window {
         onMarkSeen: itemId => host.request("seen " + itemId)
         onMarkAllSeen: host.request("mark all")
         onConfigureRequested: host.request("configure")
+        onFavoritesOnlyRequested: on => {
+            host.request("star " + on);
+            host.favoritesOnly = on;
+        }
+        onToggleFavorite: repo => {
+            host.request("favorite " + repo);
+            host.favorites = Filters.toggleFavorite(host.favorites, repo);
+            if (host.favorites.length === 0)
+                host.favoritesOnly = false;
+        }
+        onClearFilters: {
+            host.request("clear");
+            host.filters = {};
+            host.searchText = "";
+        }
         onToggleFilter: (group, value) => host.request(group + " " + value)
     }
 }

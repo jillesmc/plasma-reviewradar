@@ -11,8 +11,8 @@ import "labels.js" as Labels
 import "filters.js" as Filters
 import "rows.js" as Rows
 
-// Popup: header (title, refresh, mark all seen, view, filters, settings), banners
-// (error, offline, rate limit, hidden by filters, mark-all confirmation), the
+// Popup: header (title, refresh, mark all seen, star, view, filters, settings), banners
+// (error, offline, rate limit, hidden items, mark-all confirmation, no favorites), the
 // search field, the grouped list (header rows and item rows) or a placeholder,
 // and the footer.
 // 30 grid units wide; grows with content up to 75 % of the screen height,
@@ -39,6 +39,9 @@ PlasmaExtras.Representation {
     // and the search text (owned by main.qml).
     property var filterView: Filters.apply([], {}, "")
     property var filters: Filters.normalize({})
+    // Favorite repositories (normalized), and whether the star is on.
+    property var favorites: []
+    property bool favoritesOnly: false
     property string sortOrder: "priority"
     property string searchText: ""
 
@@ -57,10 +60,13 @@ PlasmaExtras.Representation {
     signal groupLevelRequested(int level, string dimension)
     signal sortRequested(string order)
     signal clearFilters()
+    signal toggleFavorite(string repo)
+    signal favoritesOnlyRequested(bool on)
 
     // Only listed items are marked: hidden ones go to --except (US-009.AC-1).
     readonly property bool canMarkAll: hasData && filterView.anyChanged > 0
     readonly property bool filtersActive: Filters.isActive(filters)
+    readonly property string hiddenCause: Filters.hiddenCause(filters, favoritesOnly)
     readonly property bool canRefresh: refreshBlockedUntil === ""
     // Screen.height is 0 until the popup window exists; never collapse to 0 then.
     readonly property real maxHeight: Screen.height > 0 ? Screen.height * 0.75 : Kirigami.Units.gridUnit * 40
@@ -100,6 +106,37 @@ PlasmaExtras.Representation {
     readonly property bool hiddenBannerVisible: hasData && filterView.hidden > 0
     // The mark-all confirmation is shown for 3 s after Mark all as seen.
     property bool markedVisible: false
+
+    // "No favorites yet", shown by the star. The close button of an InlineMessage writes
+    // its `visible`, which would end a binding: both are set together instead.
+    property bool noFavoritesVisible: false
+
+    function showNoFavorites(show) {
+        noFavoritesVisible = show; // first: the message shows only inside a visible topArea
+        noFavoritesMessage.visible = show;
+    }
+
+    onFavoritesChanged: {
+        if (favorites.length > 0)
+            showNoFavorites(false);
+    }
+
+    function clickStar() {
+        if (favorites.length === 0)
+            showNoFavorites(!noFavoritesVisible);
+        else
+            favoritesOnlyRequested(!favoritesOnly);
+    }
+
+    // Undo what hides items. The banner leaves the search alone when only the star
+    // is on; an empty list needs `everything` cleared.
+    function showAll(everything) {
+        const filtered = filtersActive;
+        if (favoritesOnly)
+            favoritesOnlyRequested(false);
+        if (everything || filtered)
+            clearFilters();
+    }
 
     // Implicit height of the shown placeholder. Set from change handlers rather
     // than bound, for the reason given at topAreaHeight: the placeholders are
@@ -237,6 +274,7 @@ PlasmaExtras.Representation {
                 list.forceActiveFocus();
         } else {
             markedVisible = false;
+            showNoFavorites(false);
             viewPanel.close();
             filterMenu.dismiss();
         }
@@ -276,6 +314,8 @@ PlasmaExtras.Representation {
     ItemMenu {
         id: itemMenu
         host: view.host
+        favorites: view.favorites
+        onFavoriteToggled: repo => view.toggleFavorite(repo)
         onOpenRequested: item => view.openItem(item)
         onMarkSeenRequested: itemId => view.markSeen(itemId)
         onMarkUnseenRequested: itemId => view.markUnseen(itemId)
@@ -347,6 +387,7 @@ PlasmaExtras.Representation {
 
                 PlasmaComponents3.ToolButton {
                     id: markAllButton
+                    objectName: "markAllButton"
                     anchors.fill: parent
                     enabled: view.canMarkAll
                     icon.name: "checkmark"
@@ -361,6 +402,24 @@ PlasmaExtras.Representation {
                 }
                 PlasmaComponents3.ToolTip.text: view.canMarkAll ? markAllButton.text : i18n("Nothing to mark")
                 PlasmaComponents3.ToolTip.visible: markAllHover.hovered
+            }
+
+            // Only favorite repositories.
+            PlasmaComponents3.ToolButton {
+                id: starButton
+                objectName: "starButton"
+                icon.name: view.favoritesOnly ? "starred-symbolic" : "non-starred-symbolic"
+                display: PlasmaComponents3.AbstractButton.IconOnly
+                text: i18n("Show only favorites")
+                checked: view.favoritesOnly
+                Accessible.name: text
+                Accessible.checkable: true
+                Accessible.checked: view.favoritesOnly
+                onClicked: view.clickStar()
+                Keys.onReturnPressed: view.clickStar()
+                Keys.onEnterPressed: view.clickStar()
+                PlasmaComponents3.ToolTip.text: Labels.starText(view.favoritesOnly)
+                PlasmaComponents3.ToolTip.visible: hovered
             }
 
             // Grouping and sort order.
@@ -432,6 +491,7 @@ PlasmaExtras.Representation {
             }
 
             PlasmaComponents3.ToolButton {
+                objectName: "settingsButton"
                 icon.name: "configure"
                 display: PlasmaComponents3.AbstractButton.IconOnly
                 text: i18n("Settings")
@@ -471,7 +531,8 @@ PlasmaExtras.Representation {
             margins: Kirigami.Units.smallSpacing
         }
         spacing: Kirigami.Units.smallSpacing
-        visible: view.bannerInfo !== null || view.hiddenBannerVisible || view.markedVisible || view.searchVisible
+        visible: view.bannerInfo !== null || view.hiddenBannerVisible || view.markedVisible
+            || view.noFavoritesVisible || view.searchVisible
         onImplicitHeightChanged: view.topAreaHeight = implicitHeight
 
         Kirigami.InlineMessage {
@@ -497,23 +558,25 @@ PlasmaExtras.Representation {
             ]
         }
 
-        // "7 hidden by filters · Clear" while the persisted filters hide items (US-024.AC-2).
+        // "7 hidden by filters · Show all" while the persisted filters or the star hide
+        // items (US-024.AC-2, US-503).
         Kirigami.InlineMessage {
             id: hiddenBanner
+            objectName: "hiddenBanner"
             Layout.fillWidth: true
             visible: view.hiddenBannerVisible
             type: Kirigami.MessageType.Information
-            text: Labels.hiddenText(view.filterView.hidden)
+            text: Labels.hiddenText(view.filterView.hidden, view.hiddenCause)
             actions: [
                 Kirigami.Action {
                     icon.name: "edit-clear-all"
-                    text: i18n("Clear")
-                    onTriggered: view.clearFilters()
+                    text: i18n("Show all")
+                    onTriggered: view.showAll(false)
                 }
             ]
         }
 
-        // Mark-all confirmation: "Marked 6 seen · 3 hidden by filters not affected" (US-009.AC-1).
+        // Mark-all confirmation: "Marked 6 seen · 3 not shown, not affected" (US-009.AC-1).
         Kirigami.InlineMessage {
             id: markedMessage
             Layout.fillWidth: true
@@ -525,6 +588,29 @@ PlasmaExtras.Representation {
                 interval: 3000
                 onTriggered: view.markedVisible = false
             }
+        }
+
+        Kirigami.InlineMessage {
+            id: noFavoritesMessage
+            objectName: "noFavoritesMessage"
+            Layout.fillWidth: true
+            visible: false
+            type: Kirigami.MessageType.Information
+            // Only while shown: a text set before the message has a width is a binding
+            // loop inside Kirigami's InlineMessage on Qt 5.15.
+            text: view.noFavoritesVisible ? Labels.noFavoritesText() : ""
+            showCloseButton: true
+            onVisibleChanged: {
+                if (!visible)
+                    view.noFavoritesVisible = false;
+            }
+            actions: [
+                Kirigami.Action {
+                    icon.name: "configure"
+                    text: i18n("Settings…")
+                    onTriggered: view.configureRequested()
+                }
+            ]
         }
 
         PlasmaExtras.SearchField {
@@ -742,16 +828,17 @@ PlasmaExtras.Representation {
 
         PlasmaExtras.PlaceholderMessage {
             id: noMatchesMessage
+            objectName: "noMatchesMessage"
             anchors.centerIn: parent
             width: Math.max(Kirigami.Units.gridUnit, parent.width - Kirigami.Units.gridUnit * 4)
             visible: view.placeholderState === "no_matches"
             onImplicitHeightChanged: view.updatePlaceholderHeight()
-            iconName: "view-filter"
-            text: i18n("No items match your filters")
+            iconName: view.hiddenCause === "favorites" ? "non-starred-symbolic" : "view-filter"
+            text: Labels.noMatchesText(view.hiddenCause, view.searchText)
             helpfulAction: Kirigami.Action {
                 icon.name: "edit-clear-all"
-                text: i18n("Clear filters")
-                onTriggered: view.clearFilters()
+                text: i18n("Show all")
+                onTriggered: view.showAll(true)
             }
         }
 

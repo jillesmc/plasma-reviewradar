@@ -96,7 +96,7 @@ TestCase {
             list.push({ name: object.categories[i].name, source: object.categories[i].source });
         categories = list;
         compare(categories.map(c => c.source).join(","),
-                "configGeneral.qml,configScope.qml,configNotifications.qml,configMuted.qml");
+                "configGeneral.qml,configScope.qml,configFavorites.qml,configNotifications.qml,configMuted.qml");
     }
 
     // Load: create the page and hand it the configuration (Plasma's AppletConfiguration).
@@ -157,6 +157,119 @@ TestCase {
         const page = openPage("configScope.qml");
         checkSaveApply("configScope.qml", page);
         closePage(page);
+    }
+
+    // The part of the Favorites page with this objectName.
+    function part(page, name) {
+        const found = findObject(page, o => o.objectName === name);
+        verify(found !== null, "configFavorites: no " + name);
+        return found;
+    }
+
+    function type(field, text) {
+        mouseClick(field);
+        field.selectAll();
+        for (let i = 0; i < text.length; ++i)
+            keyClick(text.charAt(i));
+        compare(field.text, text);
+    }
+
+    // IT-506 (US-505): suggestions, a typed repository, an invalid one, a repeat, Remove.
+    // Same steps in tests/plasma6/tst_config_favorites.qml.
+    function test_2_favorites() {
+        suite.visible = true; // as in test_3_notifications_system_mute
+        const page = openPage("configFavorites.qml");
+        const field = part(page, "field"), add = part(page, "addButton"), invalid = part(page, "invalidMessage");
+        const popup = field.data ? findObject(field, o => o.objectName === "suggestions") : null;
+        verify(popup !== null, "configFavorites: no suggestions popup");
+        const list = () => Array.prototype.slice.call(page.cfg_favoriteRepos);
+        tryVerify(() => page.tracked.length > 0, 15000, "configFavorites: radar.py state never answered");
+        verify(page.tracked.indexOf("acme/web") >= 0);
+        compare(part(page, "none").visible, true);
+        compare(field.placeholderText, "owner/repo");
+
+        type(field, "acme");
+        compare([invalid.visible, add.enabled], [true, false]);
+        keyClick(Qt.Key_Return);
+        compare(list(), []);
+        type(field, "acme/");
+        compare([invalid.visible, add.enabled], [true, false]);
+        compare(invalid.text, "Use owner/repo");
+
+        // Pick a suggestion with the keyboard; it is not suggested again.
+        type(field, "ACME/w");
+        tryCompare(popup, "opened", true);
+        compare(popup.contentItem.model, ["acme/web"]);
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        compare(list(), ["acme/web"]);
+        compare(field.text, "");
+        tryCompare(popup, "visible", false);
+        type(field, "acme/w");
+        compare(popup.contentItem.count, 0);
+        tryCompare(popup, "visible", false);
+        // Escape closes the suggestions and keeps the text.
+        type(field, "acme/a");
+        tryCompare(popup, "opened", true);
+        keyClick(Qt.Key_Escape);
+        tryCompare(popup, "visible", false);
+        compare(field.text, "acme/a");
+        // Enter adds what is typed while no suggestion is selected.
+        type(field, "acme/ap");
+        tryCompare(popup, "opened", true);
+        keyClick(Qt.Key_Return);
+        compare(list(), ["acme/web", "acme/ap"]);
+        mouseClick(part(page, "remove acme/ap"));
+        compare(list(), ["acme/web"]);
+        // Pick one with the mouse.
+        type(field, "acme/a");
+        tryCompare(popup, "opened", true);
+        tryVerify(() => popup.contentItem.itemAtIndex(0) !== null);
+        mouseClick(popup.contentItem.itemAtIndex(0));
+        compare(list(), ["acme/web", "acme/api"]);
+
+        // A repository that is not tracked, then the same one in another letter case.
+        type(field, "octo-org/new.repo");
+        compare([invalid.visible, add.enabled], [false, true]);
+        mouseClick(add);
+        compare(list(), ["acme/web", "acme/api", "octo-org/new.repo"]);
+        type(field, "Octo-Org/New.repo");
+        keyClick(Qt.Key_Return);
+        compare(list(), ["acme/web", "acme/api", "octo-org/new.repo"]);
+        compare(field.text, "");
+        const remove = part(page, "remove acme/api");
+        tryVerify(() => remove.width > 0);
+        mouseClick(remove);
+        compare(list(), ["acme/web", "octo-org/new.repo"]);
+        compare(part(page, "none").visible, false);
+
+        // IT-507: the popup changes the stored list while these edits are not applied.
+        const store = repos => {
+            Plasmoid.configuration = Object.assign({}, Plasmoid.configuration, { favoriteRepos: repos });
+        };
+        store(["acme/cli"]);
+        compare(list(), ["acme/web", "octo-org/new.repo", "acme/cli"]);
+        store(["acme/cli", "acme/infra"]);
+        store(["acme/infra"]);
+        compare(list(), ["acme/web", "octo-org/new.repo", "acme/infra"]);
+        store(list());                                         // Apply
+        compare(list(), ["acme/web", "octo-org/new.repo", "acme/infra"]);
+        checkSaveApply("configFavorites.qml", page);
+        closePage(page);
+
+        // The tracked repositories cannot be read: no suggestions, typing works.
+        Plasmoid.id = 999;
+        const page2 = openPage("configFavorites.qml");
+        const field2 = part(page2, "field");
+        wait(1500);
+        compare(page2.tracked, []);
+        type(field2, "acme/web");
+        compare(findObject(field2, o => o.objectName === "suggestions").visible, false);
+        keyClick(Qt.Key_Return);
+        compare(Array.prototype.slice.call(page2.cfg_favoriteRepos), ["acme/web"]);
+        closePage(page2);
+        Plasmoid.id = 1;
+        suite.visible = false;
     }
 
     function test_3_notifications() {
