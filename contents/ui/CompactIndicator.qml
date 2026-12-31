@@ -1,16 +1,14 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
-import org.kde.plasma.workspace.components as WorkspaceComponents
 import org.kde.kirigami as Kirigami
 
 import "labels.js" as Labels
 
-// Panel icon: vcs-merge with the needs-me badge, the changed dot, the waiting
-// ring and a one-shot pulse. Left click toggles the popup, middle click
+// Panel icon: a pull request whose last node is the needs-me count, the changed
+// dot and a one-shot pulse. Left click toggles the popup, middle click
 // forces a refresh. The tooltip (main.qml) explains every signal in words.
 MouseArea {
     id: indicator
@@ -29,7 +27,6 @@ MouseArea {
     readonly property bool planar: !vertical && !horizontal
     readonly property int needsMe: counts && counts.needs_me ? counts.needs_me : 0
     readonly property bool showDot: hasData && counts && counts.anyChanged > 0
-    readonly property bool showRing: hasData && counts && counts.waiting > 0
     readonly property bool showBadge: hasData && needsMe > 0
     property bool wasExpanded: false
 
@@ -76,38 +73,18 @@ MouseArea {
     Item {
         id: canvas
         readonly property real side: Math.min(indicator.width, indicator.height)
-        readonly property real stroke: Math.max(1, Math.round(Kirigami.Units.smallSpacing / 2))
         width: side
         height: side
         anchors.centerIn: parent
         transformOrigin: Item.Center
 
-        // Waiting ring: thin full-circle stroke around the icon (US-002.AC-2).
-        Shape {
-            id: ring
-            anchors.fill: parent
-            visible: indicator.showRing
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: Kirigami.Theme.disabledTextColor
-                strokeWidth: canvas.stroke
-                fillColor: "transparent"
-                PathAngleArc {
-                    centerX: canvas.width / 2
-                    centerY: canvas.height / 2
-                    radiusX: canvas.width / 2 - canvas.stroke
-                    radiusY: canvas.height / 2 - canvas.stroke
-                    startAngle: 0
-                    sweepAngle: 360
-                }
-            }
-        }
-
         Kirigami.Icon {
             id: icon
             anchors.fill: parent
-            anchors.margins: indicator.showRing ? canvas.stroke * 3 : 0
-            source: Plasmoid.icon
+            // With a count, the drawing leaves its corner free for the badge.
+            source: Qt.resolvedUrl(indicator.showBadge ? "../images/pull-request-count.svg" : "../images/pull-request.svg")
+            isMask: true
+            color: Kirigami.Theme.textColor
             active: indicator.containsMouse
             // Loading: 50 %; error (with or without cache): 60 % (US-001.EC-3).
             opacity: !indicator.loaded ? 0.5 : (indicator.hasError ? 0.6 : 1)
@@ -131,34 +108,56 @@ MouseArea {
             visible: indicator.hasError && !indicator.hasData
         }
 
-        // Changed dot: top-right, or top-left when the badge takes that corner (US-002.EC-1).
+        // Changed dot: top-right, clear of the drawing and the badge (US-002.EC-1).
         Rectangle {
-            id: dot
-            readonly property real size: Math.min(Kirigami.Units.smallSpacing * 2, Math.round(canvas.side / 4))
-            width: size
-            height: size
+            objectName: "dot"
+            width: Math.round(canvas.side / 4)
+            height: width
             radius: width / 2
             color: Kirigami.Theme.neutralTextColor
             visible: indicator.showDot
             anchors.top: parent.top
-            anchors.right: indicator.showBadge ? undefined : parent.right
-            anchors.left: indicator.showBadge ? parent.left : undefined
+            anchors.right: parent.right
         }
 
-        // Needs-me badge, scaled down to at most half the icon width and 40 % of its
-        // height so the icon stays visible. KF5's BadgeOverlay sets width/height (its
-        // implicit size is 0); KF6's sets implicitWidth/implicitHeight: take the larger.
-        WorkspaceComponents.BadgeOverlay {
+        // Needs-me count in place of the drawing's last node: over half of the icon's
+        // height, and up to two digits leave the rest of the drawing visible: in a wide
+        // font the digits shrink to fit.
+        Rectangle {
             id: badge
-            text: Labels.badgeText(indicator.needsMe)
+            objectName: "badge"
             visible: indicator.showBadge
-            anchors.top: parent.top
             anchors.right: parent.right
-            transformOrigin: Item.TopRight
-            readonly property real fullWidth: Math.max(width, implicitWidth)
-            readonly property real fullHeight: Math.max(height, implicitHeight)
-            scale: fullWidth > 0 && fullHeight > 0
-                ? Math.min(1, canvas.side * 0.5 / fullWidth, canvas.side * 0.4 / fullHeight) : 1
+            anchors.bottom: parent.bottom
+            height: Math.round(canvas.side * 0.55)
+            readonly property real padding: height * 0.2
+            readonly property real maxWidth: canvas.side * (count.text.length > 2 ? 1 : 0.75)
+            width: Math.min(maxWidth, Math.max(height, Math.ceil(digits.implicitWidth + padding)))
+            radius: height / 2
+            color: Kirigami.Theme.negativeTextColor
+
+            // Never shown: the width of the count at full size, in the font of the theme.
+            PlasmaComponents3.Label {
+                id: digits
+                visible: false
+                text: count.text
+                textFormat: Text.PlainText
+                font.bold: true
+                font.pixelSize: Math.max(1, Math.round(canvas.side * (text.length > 2 ? 0.38 : 0.5)))
+            }
+
+            PlasmaComponents3.Label {
+                id: count
+                objectName: "count"
+                anchors.centerIn: parent
+                text: Labels.badgeText(indicator.needsMe)
+                textFormat: Text.PlainText
+                font.bold: true
+                font.pixelSize: Math.max(1, Math.floor(digits.font.pixelSize
+                    * Math.min(1, (badge.maxWidth - badge.padding) / Math.max(1, digits.implicitWidth))))
+                // The theme's red can be dark or light.
+                color: Kirigami.ColorUtils.brightnessForColor(badge.color) === Kirigami.ColorUtils.Light ? "black" : "white"
+            }
         }
 
         SequentialAnimation {

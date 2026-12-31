@@ -1,7 +1,4 @@
 {
-  "contents/ui/CompactIndicator.qml": {
-    "base_sha256": "c1d8f8df42ff15fc00ea18e43d2894b0e7dea895864d92be1acf64d81109d676"
-  },
   "contents/ui/ItemMenu.qml": {
     "base_sha256": "71432d327532b7283aa635611a7d95a8d4256ab06a116a61bf6301bbd18d0cb4"
   },

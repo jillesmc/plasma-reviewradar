@@ -451,8 +451,8 @@ function summaryBody(summary) {
     return summary ? countsText(summary.counts || {}) : "";
 }
 
-// Panel tooltip line: always the three numbers, so the badge, the dot and the
-// ring are explained in words (never color alone).
+// Panel tooltip line: always the three numbers, so the badge and the dot are
+// explained in words, and what waits on others is told (never color alone).
 function tooltipCounts(counts) {
     counts = counts || {};
     return [i18np("%1 needs you", "%1 need you", counts.needs_me || 0),

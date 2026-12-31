@@ -23,8 +23,8 @@ theme, colors, fonts, icons and locale.
 ## Features
 
 - **Panel icon at a glance.** A badge counts what needs you. A dot means
-  something changed since you last looked, and a ring means something is
-  waiting on others. Click to open the list, middle-click to refresh.
+  something changed since you last looked. The tooltip also says how many items
+  wait on others. Click to open the list, middle-click to refresh.
 - **Every item has one status.** The list is grouped by it by default, in this
   order:
   - **Needs me**: review requested (also re-requested), changes requested on
