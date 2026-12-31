@@ -140,6 +140,7 @@ MouseArea {
         // Changed dot: top-right, or top-left when the badge takes that corner (US-002.EC-1).
         Rectangle {
             id: dot
+            objectName: "dot"
             readonly property real size: Math.min(Kirigami.Units.smallSpacing * 2, Math.round(canvas.side / 4))
             width: size
             height: size
@@ -147,8 +148,10 @@ MouseArea {
             color: Kirigami.Theme.neutralTextColor
             visible: indicator.showDot
             anchors.top: parent.top
-            anchors.right: indicator.showBadge ? undefined : parent.right
-            anchors.left: indicator.showBadge ? parent.left : undefined
+            // One anchor only: switching between left and right holds both for a moment,
+            // which stretches the dot to the full width and leaves it so.
+            anchors.right: parent.right
+            anchors.rightMargin: indicator.showBadge ? parent.width - width : 0
         }
 
         // Needs-me badge, scaled down to at most half the icon width and 40 % of its
