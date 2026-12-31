@@ -14,6 +14,9 @@
   "contents/ui/SoundPlayer.qml": {
     "base_sha256": "979ac93e4ae9e6146fb105c7280f666a0879d74408e60a663a8912d031950f14"
   },
+  "contents/ui/configFavorites.qml": {
+    "base_sha256": "2a1e56d8c7c135f0c6a2d76fe677be903eed13ee47bb68a174fb09d370c90315"
+  },
   "contents/ui/configGeneral.qml": {
     "base_sha256": "42c3f557091231490a1f3065a72446070f7c17a2dd8315218d930cb8bc9614fa"
   },

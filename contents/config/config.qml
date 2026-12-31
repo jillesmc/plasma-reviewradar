@@ -13,6 +13,11 @@ ConfigModel {
         source: "configScope.qml"
     }
     ConfigCategory {
+        name: i18n("Favorites")
+        icon: "starred-symbolic"
+        source: "configFavorites.qml"
+    }
+    ConfigCategory {
         name: i18n("Notifications")
         icon: "preferences-desktop-notification-bell"
         source: "configNotifications.qml"

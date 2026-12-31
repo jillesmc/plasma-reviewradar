@@ -143,6 +143,16 @@ function toggleFavorite(favorites, repo) {
     return list.filter(function (entry) { return entry.toLowerCase() !== key; });
 }
 
+// Settings page and popup together: Apply stores the whole list of the page, so the
+// page takes over what changed elsewhere first.
+// In:  the list of the page, and the stored list before and after that change.
+// Out: the page's list with the same entries added and removed; its own edits stay.
+function mergeFavorites(mine, before, after) {
+    var was = normalizeFavorites(before), now = normalizeFavorites(after);
+    var kept = normalizeFavorites(mine).filter(function (repo) { return isFavorite(repo, now) || !isFavorite(repo, was); });
+    return normalizeFavorites(kept.concat(now.filter(function (repo) { return !isFavorite(repo, was); })));
+}
+
 // What narrows the list besides the search: "favorites" (the star), "filters",
 // "both" or "" for nothing.
 function hiddenCause(filters, favoritesOnly) {

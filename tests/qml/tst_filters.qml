@@ -140,6 +140,18 @@ TestCase {
         compare(list, ["acme/api"]);
     }
 
+    // IT-507, the rule: what the settings page keeps when the stored list changes.
+    function test_it507_merge_favorites() {
+        const merge = Filters.mergeFavorites;
+        compare(merge(["a/a", "b/new"], ["a/a"], ["a/a", "c/popup"]), ["a/a", "b/new", "c/popup"]);
+        compare(merge([], ["a/a"], ["a/a", "c/popup"]), ["c/popup"]);                // a/a was removed here
+        compare(merge(["a/a", "b/new"], ["a/a"], []), ["b/new"]);                    // and there
+        compare(merge(["a/a", "b/new"], ["a/a"], ["a/a", "B/NEW"]), ["a/a", "b/new"]); // both added it
+        compare(merge(["a/a", "b/new"], ["a/a"], ["a/a", "b/new"]), ["a/a", "b/new"]); // its own Apply
+        compare(merge([], ["a/a"], []), []);
+        compare(merge(null, null, ["a/a"]), ["a/a"]);
+    }
+
     function test_from_config_and_toggle() {
         const f = Filters.fromConfig({ filterTypes: ["issue"], filterRepos: ["acme", "", "acme"] });
         compare(f.types, ["issue"]);

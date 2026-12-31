@@ -679,7 +679,8 @@ class UpgradePathTests(unittest.TestCase):
         self.assertTrue(p6_keys)
         self.assertEqual(keys(self.package / "contents" / "config" / "main.xml"), p6_keys)
         cfg = re.compile(r"\bcfg_(\w+?)(?:Default)?\b")
-        for page in ("configGeneral.qml", "configScope.qml", "configNotifications.qml", "configMuted.qml"):
+        for page in ("configGeneral.qml", "configScope.qml", "configFavorites.qml", "configNotifications.qml",
+                     "configMuted.qml"):
             p6 = set(cfg.findall((ROOT / "contents" / "ui" / page).read_text(encoding="utf-8")))
             p5 = set(cfg.findall((self.package / "contents" / "ui" / page).read_text(encoding="utf-8")))
             self.assertEqual(p5, p6, page)

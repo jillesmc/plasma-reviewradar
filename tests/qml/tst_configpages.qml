@@ -40,6 +40,21 @@ TestCase {
         compare(ConfigPages.refreshScopeCommand("ghe.acme.io"), "gh auth refresh -s notifications --hostname ghe.acme.io");
     }
 
+    // IT-506, the rules: what the Favorites page suggests.
+    function test_it506_suggestions() {
+        const state = { items: { a: { node: { repo: "acme/web" } }, b: { node: { repo: "Acme/api" } }, c: { node: { repo: "acme/API" } },
+                                 d: { node: { repo: "<b>x</b>/y" } }, e: {}, f: null } };
+        const tracked = ConfigPages.trackedRepos(state);
+        compare(tracked, ["Acme/api", "acme/web"]);
+        for (const none of [null, {}, { error: { code: "x" }, items: state.items }])
+            compare(ConfigPages.trackedRepos(none), []);
+        compare(ConfigPages.suggestions(tracked, [], ""), ["Acme/api", "acme/web"]);
+        compare(ConfigPages.suggestions(tracked, ["ACME/API"], ""), ["acme/web"]);
+        compare(ConfigPages.suggestions(tracked, [], "WE"), ["acme/web"]);
+        compare(ConfigPages.suggestions(tracked, [], "acme/web"), []);
+        compare(ConfigPages.suggestions(tracked, [], "zzz"), []);
+    }
+
     function test_commands() {
         compare(ConfigPages.stateCommand("/x/radar.py", "github.com", "42"),
                 "python3 '/x/radar.py' state --host 'github.com' --instance '42'");

@@ -84,4 +84,4 @@ if [[ -n $hits ]]; then
     exit 1
 fi
 ((rc == 0)) || { echo "config-smoke: FAIL: qmltestrunner exit $rc" >&2; exit 1; }
-echo "config-smoke: OK (General, Scope, Notifications, Muted load, save and apply)"
+echo "config-smoke: OK (General, Scope, Favorites, Notifications, Muted load, save and apply)"
