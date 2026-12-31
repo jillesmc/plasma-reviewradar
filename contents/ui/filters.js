@@ -1,5 +1,5 @@
 .pragma library
-// View filters (ADR-003), sort order and grouping of the popup list: pure
+// View filters (ADR-003), favorites, sort order and grouping of the popup list: pure
 // functions over the snapshot `items`. They only shape the popup list; the icon
 // counts, notifications and sounds never see them. The backend learns about the
 // filters only through `seen-all --except`.
@@ -7,7 +7,8 @@
 //
 // A filter set is {types, relations, sections, reasons, repos}: each a list of
 // accepted values, empty meaning "all". Values inside a group are OR-ed, the
-// groups are AND-ed. The text search is separate and never persisted.
+// groups are AND-ed. The text search is separate and never persisted. The favorite
+// repositories are one more condition, used only while the star is on.
 
 var GROUPS = ["types", "relations", "sections", "reasons", "repos"];
 // KConfig key (contents/config/main.xml) per group.
@@ -109,6 +110,45 @@ function matches(item, filters) {
     if (f.repos.length > 0 && !repoMatches(item.repo, f.repos))
         return false;
     return true;
+}
+
+// ---------------------------------------------------------------- favorites
+
+var FAVORITE_PATTERN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+
+// In:  a stored `favoriteRepos` value (maybe hand-edited).
+// Out: a new array of its valid owner/repo entries, without repeats in any letter case.
+function normalizeFavorites(value) {
+    var out = [];
+    _list(value).forEach(function (entry) {
+        var repo = entry.trim();
+        if (FAVORITE_PATTERN.test(repo) && !isFavorite(repo, out))
+            out.push(repo);
+    });
+    return out;
+}
+
+function isFavorite(repo, favorites) {
+    var key = String(repo || "").toLowerCase();
+    return (favorites || []).some(function (entry) { return entry.toLowerCase() === key; });
+}
+
+// In:  a stored `favoriteRepos` value and an owner/repo.
+// Out: the new value to store, with that repository added or removed.
+function toggleFavorite(favorites, repo) {
+    var list = normalizeFavorites(favorites);
+    if (!isFavorite(repo, list))
+        return normalizeFavorites(list.concat([repo]));
+    var key = String(repo).toLowerCase();
+    return list.filter(function (entry) { return entry.toLowerCase() !== key; });
+}
+
+// What narrows the list besides the search: "favorites" (the star), "filters",
+// "both" or "" for nothing.
+function hiddenCause(filters, favoritesOnly) {
+    if (isActive(filters))
+        return favoritesOnly ? "both" : "filters";
+    return favoritesOnly ? "favorites" : "";
 }
 
 // ---------------------------------------------------------------- sort
@@ -461,11 +501,12 @@ function _flatten(group, level, dims, collapsed, out) {
 // Apply filters and search to the snapshot items, sorted by `sort` (snapshot
 // order for "priority" or no sort) and grouped by `groupBy` (a stored value;
 // none given means status), with the groups in `collapsed` (a stored
-// `collapsedGroups` value) closed. Returns:
-//   visible     the items the filters and search let through, in section order,
+// `collapsedGroups` value) closed. `favorites` is the favorites list while the star
+// is on; empty or absent means off. Returns:
+//   visible     the items the filters, star and search let through, in section order,
 //               those inside collapsed groups included;
-//   hidden      how many the persisted filters hide (the "N hidden by filters" banner);
-//   hiddenIds   every id not listed, by filters or search (`seen-all --except`);
+//   hidden      how many the persisted filters and the star hide (the "N hidden" banner);
+//   hiddenIds   every id not listed, by filters, star or search (`seen-all --except`);
 //   total       how many items the snapshot lists;
 //   sections    {needs_me: {visible, total}, changed: …, waiting: …};
 //   anyChanged  listed items with changed=true (enables Mark all as seen);
@@ -480,10 +521,11 @@ function _flatten(group, level, dims, collapsed, out) {
 //         visible    listed items in this group; total counts the hidden ones too.
 //     {type: "item", key, item}
 //         key        the item id; item is the snapshot item.
-function apply(items, filters, search, sort, groupBy, collapsed) {
+function apply(items, filters, search, sort, groupBy, collapsed, favorites) {
     items = items || [];
     var rows = _sortedRows(items, sort);
     var f = normalize(filters);
+    var starred = normalizeFavorites(favorites);
     var out = { visible: [], hidden: 0, hiddenIds: [], total: items.length, sections: {}, anyChanged: 0, entries: [] };
     for (var s = 0; s < SECTIONS.length; ++s)
         out.sections[SECTIONS[s]] = { visible: 0, total: 0 };
@@ -493,7 +535,7 @@ function apply(items, filters, search, sort, groupBy, collapsed) {
         if (!counts)
             counts = out.sections[item.section] = { visible: 0, total: 0 };
         counts.total += 1;
-        var passes = matches(item, f);
+        var passes = matches(item, f) && (starred.length === 0 || isFavorite(item.repo, starred));
         if (!passes)
             out.hidden += 1;
         row.listed = passes && searchMatches(item, search);

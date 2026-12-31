@@ -4,10 +4,11 @@ import org.kde.plasma.components 2.0 as PlasmaComponents2
 
 import "labels.js" as Labels
 import "command.js" as Command
+import "filters.js" as Filters
 
 // Row menu (_uiux S6): Open, Mark seen (changed rows) or Mark as unseen (seen
 // rows), Snooze, Copy link, Copy checkout command (PRs only, absent otherwise),
-// Mute. One instance serves every row;
+// Add to or Remove from favorites, Mute. One instance serves every row;
 // popupFor() binds it to the row it opens for.
 //
 // PlasmaExtras.Menu (a QMenu) accepts only flat MenuItems, so the "Snooze ▸"
@@ -22,6 +23,9 @@ PlasmaComponents2.Menu {
     property string host: "github.com"
     property var item: null
     property bool canMarkSeen: false
+    property var favorites: []
+    readonly property string repo: item ? String(item.repo || "") : ""
+    readonly property bool isFavorite: Filters.isFavorite(repo, favorites)
     readonly property string checkout: item ? (Command.checkoutCommand(item, host) || "") : ""
 
     signal openRequested(var item)
@@ -29,6 +33,7 @@ PlasmaComponents2.Menu {
     signal markUnseenRequested(string itemId)
     signal snoozeRequested(string itemId, string kind)
     signal muteRequested(string itemId)
+    signal favoriteToggled(string repo)
     signal copyRequested(string text, string kind)
 
     // Open for `target` (an item object). With x/y NaN the menu opens below
@@ -100,6 +105,11 @@ PlasmaComponents2.Menu {
     }
     PlasmaComponents2.MenuItem {
         separator: true
+    }
+    PlasmaComponents2.MenuItem {
+        text: Labels.favoriteToggleText(menu.repo, menu.isFavorite)
+        icon: menu.isFavorite ? "non-starred-symbolic" : "starred-symbolic"
+        onClicked: menu.favoriteToggled(menu.repo)
     }
     PlasmaComponents2.MenuItem {
         text: i18n("Mute")

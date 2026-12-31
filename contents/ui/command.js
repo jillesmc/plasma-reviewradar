@@ -4,8 +4,9 @@
 // ordering and the tick gate. No Qt calls, so Qt Quick Test covers it.
 
 // KConfig keys of contents/config/main.xml sent to the backend as one --settings
-// JSON object (_dx.md CLI › poll): all but the popup's own grouping and collapse
-// state (groupBy, collapsedGroups and the legacy collapsedSections).
+// JSON object (_dx.md CLI › poll): all but the popup's own grouping, collapse state
+// and favorites (groupBy, collapsedGroups, the legacy collapsedSections,
+// favoriteRepos and favoritesOnly).
 var SETTINGS_KEYS = [
     "ghHost", "notificationsInterval", "fullInterval",
     "includeTeamRequests", "includeDrafts", "includeAssigned", "excludedRepos", "botsAsHumans",

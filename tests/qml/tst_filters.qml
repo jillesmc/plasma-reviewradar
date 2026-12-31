@@ -90,6 +90,56 @@ TestCase {
         compare(Filters.apply(mixed(), { reasons: ["review_requested"] }, "").visible.map(i => i.id), ["PR_1"]);
     }
 
+    // UT-501: the star is one more condition of the list.
+    function test_ut501_favorites() {
+        const list = (filters, search, favorites) => Filters.apply(mixed(), filters, search, "priority", ["status"], [], favorites);
+        const star = list({}, "", ["ACME/api", "acme/web"]);
+        compare(star.visible.map(i => i.id), ["PR_1", "PR_2", "I_1"]);
+        compare(star.hidden, 2);
+        compare(star.hiddenIds, ["PR_3", "I_2"]);
+        compare(star.total, 5);
+        compare(star.anyChanged, 1);
+        // With filters: both must pass; I_2 fails both and counts once.
+        const both = list({ types: ["pr"] }, "", ["acme/api", "acme/web"]);
+        compare(both.visible.map(i => i.id), ["PR_1", "PR_2"]);
+        compare(both.hidden, 3);
+        compare(both.hiddenIds, ["PR_3", "I_1", "I_2"]);
+        // With the search too, whose items are in hiddenIds only.
+        const all = list({ types: ["pr"] }, "PR_2", ["acme/api"]);
+        compare(all.visible.map(i => i.id), ["PR_2"]);
+        compare(all.hidden, 3);
+        compare(all.hiddenIds, ["PR_1", "PR_3", "I_1", "I_2"]);
+        for (const off of [[], undefined, null, ["acme"]]) {
+            compare(list({}, "", off).hidden, 0);
+            compare(list({}, "", off).visible.length, 5);
+        }
+        compare(list({}, "", ["other/repo"]).entries, []);
+        compare([[{}, false], [{}, true], [{ types: ["pr"] }, false], [{ types: ["pr"] }, true]]
+                .map(c => Filters.hiddenCause(c[0], c[1])), ["", "favorites", "filters", "both"]);
+    }
+
+    function test_ut502_normalize_favorites() {
+        compare(Filters.normalizeFavorites(["acme/api", "acme", "acme/", "a/b/c", "", "  ", "ACME/Api", " acme/web ", "/x",
+                                            "a b/c", "octo-org/dot.files_1"]),
+                ["acme/api", "acme/web", "octo-org/dot.files_1"]);
+        compare(Filters.normalizeFavorites("acme/api, acme/web"), ["acme/api", "acme/web"]);
+        for (const none of [null, undefined, "", []])
+            compare(Filters.normalizeFavorites(none), []);
+        verify(Filters.isFavorite("ACME/api", ["acme/API"]));
+        verify(!Filters.isFavorite("acme/api2", ["acme/api"]));
+        verify(!Filters.isFavorite("acme/api", null));
+    }
+
+    function test_ut503_toggle_favorite() {
+        const list = ["acme/api"];
+        compare(Filters.toggleFavorite(list, "acme/web"), ["acme/api", "acme/web"]);
+        compare(Filters.toggleFavorite(list, "ACME/API"), []);
+        compare(Filters.toggleFavorite(null, "acme/api"), ["acme/api"]);
+        compare(Filters.toggleFavorite(["acme/api", "acme/web"], "Acme/Api"), ["acme/web"]);
+        compare(Filters.toggleFavorite(list, "acme"), ["acme/api"]);
+        compare(list, ["acme/api"]);
+    }
+
     function test_from_config_and_toggle() {
         const f = Filters.fromConfig({ filterTypes: ["issue"], filterRepos: ["acme", "", "acme"] });
         compare(f.types, ["issue"]);

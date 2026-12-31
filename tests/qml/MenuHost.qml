@@ -25,6 +25,8 @@ Window {
     property alias filterMenu: filterMenu
     property alias anchorItem: anchorItem
     property alias itemRow: itemRow
+    property alias itemMenu: itemMenu
+    property var favoriteRequests: []
     property var rowRequests: []
 
     Item {
@@ -41,6 +43,14 @@ Window {
                                reasons: [{ code: "open" }], updatedAt: "2026-12-23T10:00:00Z" })
         onOpenRequested: item => { host.rowRequests = host.rowRequests.concat(["open " + item.id]); }
         onMenuRequested: (anchor, x, y) => { host.rowRequests = host.rowRequests.concat(["menu " + x + "," + y]); }
+    }
+
+    UI.ItemMenu {
+        id: itemMenu
+        onFavoriteToggled: repo => {
+            host.favoriteRequests = host.favoriteRequests.concat([repo]);
+            itemMenu.favorites = Filters.toggleFavorite(itemMenu.favorites, repo);
+        }
     }
 
     UI.FilterMenu {

@@ -129,13 +129,32 @@ TestCase {
         compare(Labels.summaryBody({ kind: "catch_up", counts: { needs_me: 2, changed: 3 } }), "2 need you, 3 changed");
     }
 
+    // UT-504: what is said when the star, the filters or both hide items.
+    function test_ut504_star_texts() {
+        compare(Labels.hiddenText(12, "favorites"), "12 hidden, not in your favorites");
+        compare(Labels.hiddenText(1, "favorites"), "1 hidden, not in your favorites");
+        compare(Labels.hiddenText(12, "filters"), "12 hidden by filters");
+        compare(Labels.hiddenText(1, "filters"), "1 hidden by filters");
+        compare(Labels.hiddenText(12, "both"), "12 hidden by favorites and filters");
+        compare(Labels.hiddenText(1, "both"), "1 hidden by favorites and filters");
+        compare(Labels.noMatchesText("favorites", ""), "No items in your favorite repositories");
+        compare(Labels.noMatchesText("favorites", "  "), "No items in your favorite repositories");
+        for (const [cause, search] of [["favorites", "x"], ["filters", ""], ["both", ""], ["", "x"]])
+            compare(Labels.noMatchesText(cause, search), "No items match your filters", cause);
+        compare(Labels.markedAllText(1, 12), "Marked 1 seen · 12 not shown, not affected");
+        compare(Labels.markedAllText(12, 1), "Marked 12 seen · 1 not shown, not affected");
+        compare([false, true].map(Labels.starText), ["Show only favorites", "Showing only favorites"]);
+        compare(Labels.favoriteToggleText("acme/api", false), "Add acme/api to favorites");
+        compare(Labels.favoriteToggleText("acme/api", true), "Remove acme/api from favorites");
+    }
+
     function test_filter_and_scope_texts() {
         compare(Labels.groupHeaderText("Needs me", 2, 0, false), "Needs me, 2 items, level 1, expanded");
         compare(Labels.groupHeaderText("acme/api", 1, 1, true), "acme/api, 1 item, level 2, collapsed");
         compare(Labels.sectionCountText(5, 5), "5");
         compare(Labels.sectionCountText(2, 5), "2/5");
         compare(Labels.hiddenText(7), "7 hidden by filters");
-        compare(Labels.markedAllText(6, 3), "Marked 6 seen · 3 hidden by filters not affected");
+        compare(Labels.markedAllText(6, 3), "Marked 6 seen · 3 not shown, not affected");
         compare(Labels.markedAllText(1, 0), "Marked 1 seen");
         compare(Labels.silencedParts({ out_of_scope: 4, snoozed: 2, muted: 1 }).map(p => p.text).join(" · "),
                 "4 out of scope · 2 snoozed · 1 muted");

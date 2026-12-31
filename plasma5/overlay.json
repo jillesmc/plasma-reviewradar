@@ -3,7 +3,7 @@
     "base_sha256": "c1d8f8df42ff15fc00ea18e43d2894b0e7dea895864d92be1acf64d81109d676"
   },
   "contents/ui/ItemMenu.qml": {
-    "base_sha256": "8746c691a2463e86416839d73a823a6fcbb19ce61c0da17bb03b08e4c860c110"
+    "base_sha256": "71432d327532b7283aa635611a7d95a8d4256ab06a116a61bf6301bbd18d0cb4"
   },
   "contents/ui/Notifier.qml": {
     "base_sha256": "7ac4cf52fc6a531acb695187a52f02421decf6cc22d07a7bcd8c6ce3aad4616e"
@@ -24,6 +24,6 @@
     "base_sha256": "cb691596ee1f5c7ab5a6369d9f4b086096defe4a8168206297d592470adf1647"
   },
   "contents/ui/main.qml": {
-    "base_sha256": "3a413d47de7aceb65d51bb9c06319470084faf0d3eac67a5869fd84cf9e95c0b"
+    "base_sha256": "c40e7186713b3b90d4dc1a8a9a6bd834de252ca13d00721ea542d25043264839"
   }
 }
