@@ -6,10 +6,10 @@ import org.kde.kirigami as Kirigami
 import "filters.js" as Filters
 import "labels.js" as Labels
 
-// One tracked item: type icon, owner/repo#n, title (2 lines, then elided),
-// reason chips, the change line, relative time and the changed dot. What the group
-// headers above it already say is left out (`groupBy`), but stays in the tooltip and
-// the accessible name; below a repository header the bare #n leads the chips. The
+// One tracked item: type icon, repository, bold #n and title (2 lines beside the
+// number, then elided), reason chips, the change line, relative time and the changed
+// dot. What the group headers above it already say is left out (`groupBy`), but stays
+// in the tooltip and the accessible name, which have the full owner/repo#n. The
 // icon and text line up with the innermost header. Click or
 // Enter opens it (and marks it seen); the hover action or Space marks it seen.
 // The More button, a right-click or the Menu key opens the row menu (ItemMenu).
@@ -34,8 +34,9 @@ PlasmaComponents3.ItemDelegate {
     readonly property string terminal: item.terminal || (item.state !== "OPEN" ? item.state : "")
     readonly property string titleText: item.title || ""
     readonly property string refText: Labels.itemRefText(item)
-    readonly property string numberText: Labels.itemNumberText(item, groupBy)
-    readonly property bool underRepo: Filters.groupsBy(groupBy, "repo")
+    readonly property string numberText: Labels.itemNumberText(item)
+    // "" below a repository header.
+    readonly property string repoText: Labels.itemRepoText(item, groupBy)
     readonly property string changeLine: item.changed ? Labels.changeLine(item.change) : ""
     readonly property bool canMarkSeen: item.changed
         || (item.reasons || []).some(r => r.code === "new_comment" || r.code === "assigned")
@@ -147,43 +148,61 @@ PlasmaComponents3.ItemDelegate {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing / 2
 
+            // Explicit AlignLeft, here and in the title: it is mirrored with the layout,
+            // the default alignment follows the language of the text instead.
             PlasmaComponents3.Label {
+                objectName: "repo"
                 Layout.fillWidth: true
-                visible: !row.underRepo
-                text: row.numberText
+                visible: text !== ""
+                text: row.repoText
+                horizontalAlignment: Text.AlignLeft
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
                 elide: Text.ElideMiddle
                 textFormat: Text.PlainText
             }
 
-            PlasmaComponents3.Label {
-                objectName: "title"
+            // The number is whole at any width; the title wraps beside it.
+            Item {
                 Layout.fillWidth: true
-                text: row.titleText
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
+                implicitHeight: title.implicitHeight
+
+                PlasmaComponents3.Label {
+                    id: number
+                    objectName: "number"
+                    anchors {
+                        left: parent.left
+                        baseline: title.baseline
+                    }
+                    text: row.numberText
+                    font.bold: true
+                    textFormat: Text.PlainText
+                }
+
+                PlasmaComponents3.Label {
+                    id: title
+                    objectName: "title"
+                    anchors {
+                        top: parent.top
+                        left: number.right
+                        leftMargin: Kirigami.Units.smallSpacing
+                        right: parent.right
+                    }
+                    text: row.titleText
+                    horizontalAlignment: Text.AlignLeft
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
             }
 
             Flow {
+                objectName: "chips"
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing / 2
                 spacing: Kirigami.Units.smallSpacing
-                visible: row.underRepo || row.visibleChips.length > 0
-
-                // As high as a chip, so both texts share one baseline.
-                PlasmaComponents3.Label {
-                    objectName: "number"
-                    visible: row.underRepo
-                    height: implicitHeight + Kirigami.Units.smallSpacing
-                    verticalAlignment: Text.AlignVCenter
-                    text: row.numberText
-                    font: Kirigami.Theme.smallFont
-                    color: Kirigami.Theme.disabledTextColor
-                    textFormat: Text.PlainText
-                }
+                visible: row.visibleChips.length > 0
 
                 Repeater {
                     model: row.visibleChips

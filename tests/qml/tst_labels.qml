@@ -50,16 +50,19 @@ TestCase {
         compare(Labels.viewButtonText(["none"], "recent"), "View: No grouping · Most recent activity");
     }
 
-    // UT-401: what the number line keeps of owner/repo#n.
-    function test_ut401_number_text() {
+    // UT-505: the number before the title, and what the line above it keeps of owner/repo.
+    function test_ut505_number_and_repo_text() {
         const item = { repo: "acme/api", number: 41 };
-        const cases = [["none", "acme/api#41"], ["status", "acme/api#41"], ["reason,type", "acme/api#41"],
-                       ["owner", "api#41"], ["status,owner", "api#41"], ["repo", "#41"], ["type,repo", "#41"],
-                       ["owner,repo", "#41"], ["repo,owner", "#41"]];
-        for (const [groupBy, text] of cases)
-            compare(Labels.itemNumberText(item, groupBy), text, groupBy);
-        compare(Labels.itemNumberText(item, ["owner"]), "api#41");
-        compare(Labels.itemNumberText({ repo: "beta", number: 2 }, "owner"), "beta#2");
+        const cases = [["none", "acme/api"], ["status", "acme/api"], ["reason,type", "acme/api"],
+                       ["owner", "api"], ["status,owner", "api"], ["repo", ""], ["type,repo", ""],
+                       ["owner,repo", ""], ["repo,owner", ""]];
+        for (const [groupBy, text] of cases) {
+            compare(Labels.itemRepoText(item, groupBy), text, groupBy);
+            compare(Labels.itemNumberText(item, groupBy), "#41", groupBy);
+        }
+        compare(Labels.itemNumberText(item), "#41");
+        compare(Labels.itemRepoText(item, ["owner"]), "api");
+        compare(Labels.itemRepoText({ repo: "beta", number: 2 }, "owner"), "beta");
         compare(Labels.itemRefText(item), "acme/api#41");
     }
 

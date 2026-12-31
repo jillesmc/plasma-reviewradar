@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 
-// IT-301–IT-303, IT-401–IT-403: the View panel, the grouped list, its rows and refreshes in the real
+// IT-301–IT-303, IT-401–IT-403, IT-501: the View panel, the grouped list, its rows and refreshes in the real
 // FullView.qml (ViewHost.qml); skipped where Plasma components are missing.
 TestCase {
     id: testCase
@@ -30,7 +30,10 @@ TestCase {
     function cleanup() {
         if (host)
             host.destroy();
-        host = null;
+        // Wait for the end of the view, which also sets `host` to null. Clearing `host` here lets
+        // the garbage collector empty the action lists of a view that still exists, and on Qt 5.15
+        // Kirigami crashes when it then finishes a message button (ActionToolBar.qml, iconDelegate).
+        tryVerify(() => host === null);
     }
 
     function it(id, section, repo, kind) {
@@ -492,15 +495,15 @@ TestCase {
         if (data.minimum)
             host.width = host.viewMinimumWidth;
         const plain = group(["none"], 0);
-        const title = edge(plain, "title"), trailing = edge(plain, "trailing"), width = plain.width;
+        const title = edge(plain, "number"), trailing = edge(plain, "trailing"), width = plain.width;
         const steps = [];
         for (const groupBy of [["status"], ["owner", "repo"], ["status", "repo", "type"]]) {
             const levels = groupBy.length;
             const item = group(groupBy, levels);
-            compare(edge(item, "title"), edge(row(levels - 1), "name"), groupBy.join());
+            compare(edge(item, "number"), edge(row(levels - 1), "name"), groupBy.join());
             compare(edge(item, "trailing"), trailing);
             compare(item.width, width);
-            steps.push(Math.abs(edge(item, "title") - title));
+            steps.push(Math.abs(edge(item, "number") - title));
         }
         compare(steps[0], 0);
         verify(steps[1] > 0);
@@ -524,13 +527,15 @@ TestCase {
     function test_it403_nothing_is_lost() {
         host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { number: 41, relations: ["review_requested"],
                           reasons: [{ code: "review_requested" }, { code: "ci_failing" }] })];
-        const cases = [{ by: ["none"], number: "acme/api#41", chips: ["Review requested", "CI failing"] },
-                       { by: ["owner"], number: "api#41", chips: ["Review requested", "CI failing"] },
-                       { by: ["reason"], number: "acme/api#41", chips: ["CI failing"] },
-                       { by: ["owner", "repo", "relation"], number: "#41", chips: ["CI failing"] }];
+        const cases = [{ by: ["none"], repo: "acme/api", chips: ["Review requested", "CI failing"] },
+                       { by: ["owner"], repo: "api", chips: ["Review requested", "CI failing"] },
+                       { by: ["reason"], repo: "acme/api", chips: ["CI failing"] },
+                       { by: ["owner", "repo", "relation"], repo: "", chips: ["CI failing"] }];
         for (const c of cases) {
             const item = group(c.by, c.by[0] === "none" ? 0 : c.by.length);
-            compare(item.numberText, c.number);
+            compare(findChild(item, "number").text, "#41");
+            compare(findChild(item, "repo").text, c.repo);
+            compare(findChild(item, "repo").visible, c.repo !== "");
             compare(item.visibleChips.map(chip => chip.text), c.chips);
             compare(item.Accessible.name, "acme/api#41, Title N1, Review requested, CI failing");
             compare(item.toolTipText.split("\n")[0], "acme/api#41");
@@ -540,20 +545,71 @@ TestCase {
         compare(row(1).Accessible.name, "acme/api, 1 item, level 2, expanded");
         // An existing row follows the grouping too.
         const item = row(3);
-        const number = findChild(item, "number");
-        verify(number.visible);
+        const repo = findChild(item, "repo");
+        verify(!repo.visible);
         item.groupBy = "owner";
-        compare(item.numberText, "api#41");
-        verify(!number.visible);
+        compare(repo.text, "api");
+        verify(repo.visible);
         compare(item.visibleChips.length, 2);
     }
 
-    // The bare number stands on the chips line, also when there are no chips.
-    function test_number_without_chips() {
+    function test_it501_number_leads_the_title_data() {
+        const out = [];
+        for (const by of [["none"], ["owner"], ["repo"], ["owner", "repo", "type"]]) {
+            for (const mirrored of [false, true])
+                out.push({ tag: by.join() + (mirrored ? ", right to left" : ""), by: by, mirrored: mirrored });
+        }
+        return out;
+    }
+
+    // The number is whole, bold and on the first line of a title that wraps beside it.
+    function test_it501_number_leads_the_title(data) {
+        host.mirrored = data.mirrored;
+        host.width = host.viewMinimumWidth;
+        const words = "Fix pagination of the audit log when a filter and a date range are both set and the page is the last one";
+        host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { number: 12345, title: words })];
+        const levels = data.by[0] === "none" ? 0 : data.by.length;
+        const item = group(data.by, levels);
+        const number = findChild(item, "number"), title = findChild(item, "title"), repo = findChild(item, "repo");
+        compare(number.text, "#12345");
+        compare(number.font.bold, true);
+        compare(title.font.bold, false);
+        compare(number.color, title.color);
+        compare(number.font.pixelSize, title.font.pixelSize);
+        verify(!number.truncated && number.lineCount === 1 && number.width >= number.contentWidth);
+        compare(title.lineCount, 2);
+        fuzzyCompare(number.mapToItem(item, 0, number.baselineOffset).y, title.mapToItem(item, 0, title.baselineOffset).y, 0.5);
+        // Both lines of the title are beside the number, before the trailing column.
+        const side = (part, end) => part.mapToItem(null, host.mirrored !== end ? part.width : 0, 0).x;
+        const after = (a, b) => host.mirrored ? a < b : a > b;
+        verify(after(side(title, false), side(number, true)));
+        verify(!after(side(title, true), side(findChild(item, "trailing"), false)));
+        if (levels > 0)
+            compare(edge(item, "number"), edge(row(levels - 1), "name"));
+        const under = data.by.indexOf("repo") >= 0;
+        compare(repo.visible, !under);
+        if (!under) {
+            compare(edge(item, "number"), edge(item, "repo"));
+            verify(repo.mapToItem(item, 0, repo.height).y <= title.mapToItem(item, 0, 0).y);
+        }
+        // The text itself starts there, also when the layout runs against its language.
+        const align = data.mirrored ? Text.AlignRight : Text.AlignLeft;
+        compare(title.effectiveHorizontalAlignment, align);
+        compare(repo.effectiveHorizontalAlignment, align);
+        compare(item.toolTipText.split("\n")[0], "acme/api#12345");
+        compare(item.Accessible.name, "acme/api#12345, " + words + ", Open");
+    }
+
+    // No chips: no line for them, and the number stays with the title.
+    function test_it501_no_chips() {
         host.items = [Object.assign(it("N1", "needs_me", "acme/api"), { reasons: [] })];
         const item = group(["repo"], 1);
-        const number = findChild(item, "number");
-        verify(number.visible && number.height > 0);
-        verify(number.mapToItem(item, 0, 0).y > findChild(item, "title").mapToItem(item, 0, 0).y);
+        compare(findChild(item, "chips").visible, false);
+        verify(findChild(item, "number").visible);
+        // With chips, the number is not among them.
+        host.items = [it("N1", "needs_me", "acme/api")];
+        tryVerify(() => row(1) && findChild(row(1), "chips").visible);
+        const parts = Array.prototype.slice.call(findChild(row(1), "chips").children);
+        compare(parts.filter(part => part.text !== undefined).map(part => part.text), ["Open"]);
     }
 }

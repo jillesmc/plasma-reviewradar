@@ -304,15 +304,19 @@ function itemRefText(item) {
     return i18nc("repository and item number", "%1#%2", item.repo, String(item.number));
 }
 
+// "#41", the text before the title of a row.
+function itemNumberText(item) {
+    return i18nc("item number", "#%1", String(item.number));
+}
+
 // In:  a snapshot item and the grouping of the list.
-// Out: the part of its reference that no header says: "acme/api#41", "api#41"
-//      below its owner, "#41" below its repository.
-function itemNumberText(item, groupBy) {
+// Out: the part of its repository that no header says, the line above the title:
+//      "acme/api", "api" below its owner, "" below its repository.
+function itemRepoText(item, groupBy) {
     if (Filters.groupsBy(groupBy, "repo"))
-        return i18nc("item number", "#%1", String(item.number));
-    if (Filters.groupsBy(groupBy, "owner"))
-        return i18nc("repository and item number", "%1#%2", _repoName(item.repo || ""), String(item.number));
-    return itemRefText(item);
+        return "";
+    var repo = String(item.repo || "");
+    return Filters.groupsBy(groupBy, "owner") ? _repoName(repo) : repo;
 }
 
 // In:  a snapshot item and the grouping of the list.
