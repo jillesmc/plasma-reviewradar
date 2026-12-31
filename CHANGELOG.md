@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* add a Favorites page to the settings ([1162d99](https://github.com/jillesmc/plasma-reviewradar/commit/1162d99c4df605769a47af22c1f7496b33197bfe))
+* show only favorite repositories with a star button ([396b761](https://github.com/jillesmc/plasma-reviewradar/commit/396b761211a547056d44d917758dbbb33cd060ce))
+* show the item number first, in bold, before the title ([0c91598](https://github.com/jillesmc/plasma-reviewradar/commit/0c91598fed3560a02dd98aaf0cde3476e84fafc2))
+
 ## [0.4.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
