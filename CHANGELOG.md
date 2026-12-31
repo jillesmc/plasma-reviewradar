@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Features
+
+* draw a larger needs-me count in a new panel icon ([0362731](https://github.com/jillesmc/plasma-reviewradar/commit/03627318af24eac93c9bf68b44b2e8b1745e1be7))
+
+
+### Bug Fixes
+
+* keep the changed dot round after the needs-me badge goes away ([ef65cf4](https://github.com/jillesmc/plasma-reviewradar/commit/ef65cf4e298dd0a43604e34fa7329b859adc65ba))
+
 ## [0.5.0](https://github.com/jillesmc/plasma-reviewradar/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 
