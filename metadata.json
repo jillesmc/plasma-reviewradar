@@ -7,7 +7,7 @@
         "Description": "Tracks your GitHub pull requests, review requests and issues, and tells you what needs you",
         "Icon": "vcs-merge",
         "Category": "Online Services",
-        "Version": "0.4.0",
+        "Version": "0.5.0",
         "License": "GPL-2.0-or-later",
         "Website": "https://github.com/jillesmc/plasma-reviewradar",
         "BugReportUrl": "https://github.com/jillesmc/plasma-reviewradar/issues",
